@@ -97,7 +97,9 @@
     </div>
     <label>학생 자료 (활동 기록, 보고서 요약, 발표 내용, 관찰 메모 등)</label>
     <textarea id="w-input" style="min-height:200px" placeholder="예)&#10;- 판 구조론 단원에서 '히말라야 산맥 형성 과정' 주제로 모둠 발표, 자료 조사 담당&#10;- 지진파 자료로 진앙 찾기 실습 때 오차 원인을 스스로 분석함&#10;- 수업 후 질문: 맨틀 대류만으로 판 이동을 설명할 수 있는지"></textarea>
-    <input type="file" id="w-file" accept=".txt,.md,.csv" style="margin-top:8px">
+    <label>자료 파일 넣기 (PDF, PPT, 워드, 한글 hwpx, 텍스트 — 여러 개 가능)</label>
+    <input type="file" id="w-file" multiple accept=".pdf,.pptx,.docx,.hwpx,.txt,.md,.csv">
+    <div class="hint" id="w-file-status"></div>
     <label>추가 요청 (선택)</label>
     <input id="w-extra" placeholder="예: 탐구 역량을 강조, 진로(지질학)와 연결">
     <button class="btn" id="w-go">세특 생성</button>
@@ -148,6 +150,17 @@
     <input id="s-name" placeholder="예: 지구과학 기본">
     <label>엑셀/CSV에서 불러오기 (선택)</label>
     <input type="file" id="s-file" accept=".xlsx,.xls,.csv">
+    <div style="border:1px dashed var(--line);border-radius:10px;padding:12px;margin-top:12px">
+      <b style="font-size:14px">파일로 짝 하나씩 추가</b>
+      <label>학생 자료 파일 (PDF, PPT, 워드, 한글 hwpx, 텍스트 — 여러 개 가능)</label>
+      <input type="file" id="p-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.txt,.md,.csv">
+      <label>학생 자료 (파일 내용이 여기에 들어옵니다. 직접 써도 됩니다)</label>
+      <textarea id="p-input" style="min-height:100px"></textarea>
+      <label>이 자료로 실제로 쓴 세특</label>
+      <textarea id="p-output" style="min-height:90px"></textarea>
+      <button class="btn gray" id="p-add">짝 추가 ↓</button>
+      <span class="hint" id="p-status"></span>
+    </div>
     <label>예시 <span id="s-count" class="hint"></span></label>
     <textarea id="s-examples" style="min-height:300px" placeholder="[자료]&#10;- 판 구조론 모둠 발표, 자료 조사 담당&#10;- 진앙 찾기 실습 때 오차 원인 분석&#10;[세특]&#10;판 구조론 단원에서 히말라야 산맥의 형성 과정을 주제로 ... 돋보임.&#10;---&#10;[자료]&#10;...&#10;[세특]&#10;..."></textarea>
     <button class="btn" id="s-analyze">스타일 분석</button>
@@ -363,6 +376,108 @@ async function callGPT(messages){
   return j.text;
 }
 
+/* ---------- 파일에서 글자 뽑기: PDF, PPTX, DOCX, HWPX, TXT ---------- */
+const LIBS = {
+  pdfBase: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/',
+  pdf:  'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+  pdfw: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',
+  zip:  'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js'
+};
+const loaded = {};
+function loadScript(src){
+  return loaded[src] || (loaded[src] = new Promise((ok, no) => {
+    const el = document.createElement('script'); el.src = src; el.onload = ok;
+    el.onerror = () => { delete loaded[src]; no(new Error('라이브러리를 불러오지 못했습니다.')); };
+    document.head.appendChild(el);
+  }));
+}
+const MAX_FILE_CHARS = 20000;
+function xmlParas(xml, pTag, tTag){
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  return [...doc.getElementsByTagName(pTag)]
+    .map(p => [...p.getElementsByTagName(tTag)].map(t => t.textContent).join(''))
+    .map(t => t.trim()).filter(Boolean);
+}
+const byNum = (a, b) => (+a.match(/(\d+)\.xml$/)?.[1] || 0) - (+b.match(/(\d+)\.xml$/)?.[1] || 0);
+
+async function extractText(file){
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (['txt','md','csv'].includes(ext)) return await file.text();
+  if (ext === 'pdf'){
+    if (!window.pdfjsLib) await loadScript(LIBS.pdf);
+    pdfjsLib.GlobalWorkerOptions.workerSrc = LIBS.pdfw;
+    const pdf = await pdfjsLib.getDocument({
+      data: await file.arrayBuffer(),
+      cMapUrl: LIBS.pdfBase + 'cmaps/', cMapPacked: true,
+      standardFontDataUrl: LIBS.pdfBase + 'standard_fonts/'
+    }).promise;
+    const pages = [];
+    for (let i = 1; i <= pdf.numPages; i++){
+      const tc = await (await pdf.getPage(i)).getTextContent();
+      pages.push(tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join('').trim());
+    }
+    return pages.filter(Boolean).join('\n\n');
+  }
+  if (['pptx','docx','hwpx'].includes(ext)){
+    if (!window.JSZip) await loadScript(LIBS.zip);
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    if (ext === 'pptx'){
+      const names = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort(byNum);
+      const out = [];
+      for (const [i, n] of names.entries()){
+        const lines = xmlParas(await zip.file(n).async('string'), 'a:p', 'a:t');
+        if (lines.length) out.push(`[슬라이드 ${i+1}]\n` + lines.join('\n'));
+      }
+      return out.join('\n\n');
+    }
+    if (ext === 'docx'){
+      const f = zip.file('word/document.xml');
+      return f ? xmlParas(await f.async('string'), 'w:p', 'w:t').join('\n') : '';
+    }
+    const names = Object.keys(zip.files).filter(n => /^Contents\/section\d+\.xml$/i.test(n)).sort(byNum);
+    const out = [];
+    for (const n of names) out.push(...xmlParas(await zip.file(n).async('string'), 'hp:p', 'hp:t'));
+    return out.join('\n');
+  }
+  if (ext === 'hwp') throw new Error('예전 한글(.hwp)은 읽을 수 없습니다. 한글에서 hwpx나 PDF로 저장해서 넣어 주세요.');
+  if (ext === 'ppt' || ext === 'doc') throw new Error(`예전 형식(.${ext})은 읽을 수 없습니다. ${ext==='ppt'?'pptx':'docx'}나 PDF로 저장해서 넣어 주세요.`);
+  throw new Error('지원하지 않는 파일 형식입니다.');
+}
+
+// 파일 여러 개 → 텍스트를 이어 붙여 textarea에 추가
+async function filesInto(input, target, statusEl){
+  const files = [...input.files]; if (!files.length) return;
+  const notes = [], parts = [];
+  for (const f of files){
+    statusEl.textContent = `${f.name} 읽는 중...`;
+    try{
+      let t = (await extractText(f)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      if (!t){ notes.push(`${f.name}: 글자가 없습니다 (스캔 이미지 PDF는 읽을 수 없어요)`); continue; }
+      if (t.length > MAX_FILE_CHARS){ t = t.slice(0, MAX_FILE_CHARS); notes.push(`${f.name}: 너무 길어 앞부분 ${MAX_FILE_CHARS.toLocaleString()}자만 넣었습니다`); }
+      parts.push(files.length > 1 ? `[${f.name}]\n${t}` : t);
+    }catch(e){ notes.push(`${f.name}: ${e.message}`); }
+  }
+  if (parts.length){
+    const cur = target.value.trim();
+    target.value = (cur ? cur + '\n\n' : '') + parts.join('\n\n');
+    target.dispatchEvent(new Event('input'));
+  }
+  statusEl.innerHTML = (parts.length ? `${parts.length}개 파일을 넣었습니다. 내용을 확인해 주세요.` : '') +
+    (notes.length ? '<br>' + notes.map(n => '⚠️ ' + esc(n)).join('<br>') : '');
+  input.value = '';
+}
+
+$('p-files').onchange = e => filesInto(e.target, $('p-input'), $('p-status'));
+$('p-add').onclick = () => {
+  const inp = $('p-input').value.trim(), out = $('p-output').value.trim();
+  if (!out) return alert('이 자료로 쓴 세특을 넣어 주세요.');
+  const cur = $('s-examples').value.trim();
+  $('s-examples').value = (cur ? cur + '\n---\n' : '') + joinExamples([{ input: inp, output: out }]);
+  $('p-input').value = ''; $('p-output').value = '';
+  updateCount();
+  $('p-status').textContent = '추가했습니다. 다음 학생도 같은 방법으로 넣으세요.';
+};
+
 /* ---------- 스타일 분석 ---------- */
 $('s-examples').addEventListener('input', updateCount);
 
@@ -538,7 +653,7 @@ $('w-regen').onclick = runWrite;
 $('w-short').onclick = () => revise('같은 문체로 핵심만 남겨 지금보다 약 30% 짧게 줄여라.');
 $('w-long').onclick = () => revise(`자료에 있는 사실만 사용해서, 같은 문체로 과정과 역량 근거를 더 구체적으로 보강하라. 단 ${lastCtx?.opts.bytes||1500}바이트를 넘기지 마라.`);
 $('w-copy').onclick = async () => { if(!lastOut) return; try{ await navigator.clipboard.writeText(lastOut); $('w-status').textContent='복사됨'; }catch(e){ alert('복사에 실패했습니다. 직접 선택해서 복사해 주세요.'); } };
-$('w-file').onchange = async e => { const f = e.target.files[0]; if (f) $('w-input').value = await f.text(); };
+$('w-file').onchange = e => filesInto(e.target, $('w-input'), $('w-file-status'));
 
 /* ---------- CSV 일괄 ---------- */
 function parseCSV(text){
