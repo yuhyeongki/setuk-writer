@@ -60,7 +60,8 @@ export default async function handler(req, res) {
 
   // 4) OpenAI 호출
   const body = { model, messages };
-  if (!/^(gpt-5|o\d)/i.test(model)) body.temperature = 0.7;
+  // 최신 추론 모델은 temperature를 받지 않으므로 gpt-4 계열에만 보냄
+  if (/^gpt-4/i.test(model)) body.temperature = 0.7;
 
   try {
     const r = await fetch('https://api.openai.com/v1/chat/completions', {
