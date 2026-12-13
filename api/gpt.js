@@ -1,5 +1,5 @@
 // 로그인한 사용자만 GPT를 호출할 수 있게 하는 서버 함수 (Vercel Serverless)
-// 환경변수: OPENAI_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY, OPENAI_MODEL(선택), ALLOWED_EMAILS(선택)
+// 환경변수: OPENAI_API_KEY, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, OPENAI_MODEL(선택), ALLOWED_EMAILS(선택)
 
 export const config = { maxDuration: 60 };
 
@@ -9,9 +9,10 @@ const MAX_CHARS = 60000;
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST만 허용됩니다.' });
 
-  const { SUPABASE_URL, SUPABASE_ANON_KEY, OPENAI_API_KEY } = process.env;
+  const { SUPABASE_URL, OPENAI_API_KEY } = process.env;
+  const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
   const model = process.env.OPENAI_MODEL || 'gpt-4.1';
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !OPENAI_API_KEY) {
+  if (!SUPABASE_URL || !SUPABASE_KEY || !OPENAI_API_KEY) {
     return res.status(500).json({ error: '서버 환경변수가 설정되지 않았습니다.' });
   }
 
@@ -22,7 +23,7 @@ export default async function handler(req, res) {
   let user;
   try {
     const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY }
+      headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_KEY }
     });
     if (!r.ok) return res.status(401).json({ error: '로그인이 만료되었습니다. 다시 로그인해 주세요.' });
     user = await r.json();

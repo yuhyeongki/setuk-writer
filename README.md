@@ -14,9 +14,10 @@ supabase.sql     테이블 + 본인 데이터만 보이게 하는 보안 규칙
 
 1. Supabase에서 새 프로젝트를 만듭니다. (기존 프로젝트를 써도 됩니다.)
 2. **SQL Editor**에 `supabase.sql` 내용을 붙여 넣고 **Run**합니다.
-3. **Project Settings → API**에서 아래 두 값을 복사해 둡니다.
+3. **Project Settings → API Keys**에서 아래 두 값을 복사해 둡니다.
    - Project URL → `SUPABASE_URL`
-   - anon public key → `SUPABASE_ANON_KEY`
+   - Publishable key (`sb_publishable_...`) → `SUPABASE_PUBLISHABLE_KEY`
+   - Secret key는 필요 없습니다. 절대 넣지 마세요.
 4. **Authentication → URL Configuration**
    - Site URL: Vercel 배포 주소 (예: `https://setuk.vercel.app`)
    - Redirect URLs에도 같은 주소를 추가합니다. (가입 확인, 비밀번호 재설정 메일 링크용)
@@ -39,7 +40,7 @@ supabase.sql     테이블 + 본인 데이터만 보이게 하는 보안 규칙
 |---|---|---|
 | `OPENAI_API_KEY` | OpenAI API 키 | ✅ |
 | `SUPABASE_URL` | 위에서 복사한 URL | ✅ |
-| `SUPABASE_ANON_KEY` | 위에서 복사한 anon key | ✅ |
+| `SUPABASE_PUBLISHABLE_KEY` | 위에서 복사한 publishable key | ✅ |
 | `OPENAI_MODEL` | 예: `gpt-4.1` (비우면 gpt-4.1) | |
 | `ALLOWED_EMAILS` | 사용 허용 이메일, 쉼표로 구분 | 권장 |
 

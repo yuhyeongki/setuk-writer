@@ -174,8 +174,8 @@ let sb, session = null, myStyles = [], banned = DEFAULT_BANNED;
 (async function init(){
   try{
     const cfg = await (await fetch('/api/config')).json();
-    if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error('Supabase 환경변수가 없습니다.');
-    sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+    if (!cfg.supabaseUrl || !cfg.supabaseKey) throw new Error('Supabase 환경변수가 없습니다.');
+    sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
   }catch(e){
     $('login').classList.remove('hidden');
     $('l-status').textContent = '설정 오류: ' + e.message;
