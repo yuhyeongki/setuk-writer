@@ -101,6 +101,14 @@ select id, email, coalesce(raw_user_meta_data->>'full_name', raw_user_meta_data-
 from auth.users
 on conflict (user_id) do nothing;
 
+-- 5) 로그인 사용자에게 테이블 사용 권한 (최근 Supabase 프로젝트는 자동으로 주지 않음)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.styles to authenticated;
+grant select, insert, update, delete on public.user_settings to authenticated;
+grant select, update on public.members to authenticated;
+grant execute on function public.is_admin() to authenticated;
+grant execute on function public.is_approved() to authenticated;
+
 -- ★ 관리자 이메일: 아래 주소를 선생님 Google(또는 가입) 이메일로 바꾸고 실행하세요.
 insert into public.admins (email) values ('여기에_선생님_이메일@gmail.com')
 on conflict do nothing;
