@@ -21,6 +21,14 @@ supabase.sql     테이블 + 본인 데이터만 보이게 하는 보안 규칙
    - Site URL: Vercel 배포 주소 (예: `https://setuk.vercel.app`)
    - Redirect URLs에도 같은 주소를 추가합니다. (가입 확인, 비밀번호 재설정 메일 링크용)
 
+### Google 로그인 켜기
+
+1. Google Cloud Console → **API 및 서비스 → OAuth 동의 화면**을 만듭니다. (외부, 앱 이름과 이메일만 넣으면 됩니다.)
+2. **사용자 인증 정보 → OAuth 클라이언트 ID 만들기** → 유형 **웹 애플리케이션**
+   - 승인된 리디렉션 URI: `https://<프로젝트ID>.supabase.co/auth/v1/callback`
+     (Supabase **Authentication → Sign In / Providers → Google** 화면에 정확한 주소가 나옵니다.)
+3. 만들어진 **클라이언트 ID**와 **클라이언트 보안 비밀번호**를 Supabase의 Google 설정에 넣고 Enable합니다.
+
 ## 2. GitHub → Vercel 배포
 
 1. 이 폴더를 GitHub 저장소로 올립니다.
