@@ -3,8 +3,8 @@
 
 export const config = { maxDuration: 60 };
 
-const MAX_MESSAGES = 12;
-const MAX_CHARS = 60000;
+const MAX_MESSAGES = 30;
+const MAX_CHARS = 150000;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST만 허용됩니다.' });

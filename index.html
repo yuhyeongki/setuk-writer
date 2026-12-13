@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>세특 작성 도우미</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
   :root{color-scheme:dark;--bg:#0d0f12;--card:#16191e;--field:#1d2127;--soft:#252a31;--line:#2c323a;--text:#e6e8eb;--sub:#8b939e;--accent:#4c8dff;--warn:#ff8a5c;--ok:#4ade80}
   *{box-sizing:border-box}
@@ -139,11 +140,16 @@
 <section id="tab-style" class="hidden">
   <div class="card">
     <h2>내 세특 스타일 학습시키기</h2>
-    <p class="hint">예전에 직접 쓴 세특을 3~10개 붙여 넣으세요. 각 세특 사이는 <b>---</b> 한 줄로 구분합니다.<br>GPT가 문장 끝맺음, 길이, 전개 구조, 자주 쓰는 표현을 분석해 '스타일 가이드'를 만들고, 예시 원문과 함께 내 계정에 저장합니다.</p>
+    <p class="hint"><b>"이런 자료를 받아서 → 이렇게 썼다"</b>를 짝지어 넣으면 문체뿐 아니라 메모를 어떻게 골라 풀어 쓰는지까지 배웁니다. 여러 명을 한 번에 넣어도 됩니다.<br>
+    · <b>엑셀/CSV</b>: 첫 줄은 제목, A열 <b>자료</b>, B열 <b>세특</b> (한 줄에 학생 한 명)<br>
+    · <b>직접 붙여넣기</b>: 아래처럼 <b>[자료]</b>, <b>[세특]</b> 표시를 하고 학생 사이는 <b>---</b>로 구분<br>
+    · 세특만 있으면 [자료] 없이 세특만 넣어도 됩니다.</p>
     <label>스타일 이름</label>
     <input id="s-name" placeholder="예: 지구과학 기본">
-    <label>예시 세특</label>
-    <textarea id="s-examples" style="min-height:260px" placeholder="첫 번째 세특 ...&#10;---&#10;두 번째 세특 ...&#10;---&#10;세 번째 세특 ..."></textarea>
+    <label>엑셀/CSV에서 불러오기 (선택)</label>
+    <input type="file" id="s-file" accept=".xlsx,.xls,.csv">
+    <label>예시 <span id="s-count" class="hint"></span></label>
+    <textarea id="s-examples" style="min-height:300px" placeholder="[자료]&#10;- 판 구조론 모둠 발표, 자료 조사 담당&#10;- 진앙 찾기 실습 때 오차 원인 분석&#10;[세특]&#10;판 구조론 단원에서 히말라야 산맥의 형성 과정을 주제로 ... 돋보임.&#10;---&#10;[자료]&#10;...&#10;[세특]&#10;..."></textarea>
     <button class="btn" id="s-analyze">스타일 분석</button>
     <div class="status" id="s-status"></div>
     <label>스타일 가이드 (분석 결과 — 직접 고쳐도 됩니다)</label>
@@ -304,16 +310,32 @@ function renderStyles(){
     if (cur && myStyles.some(s=>s.id===cur)) sel.value = cur;
   });
   $('s-list').innerHTML = myStyles.length ? myStyles.map(s=>`
-    <div class="profile"><div><b>${esc(s.name)}</b><div class="hint">예시 ${(s.examples||[]).length}개 · ${new Date(s.updated_at).toLocaleDateString()}</div></div>
+    <div class="profile"><div><b>${esc(s.name)}</b><div class="hint">예시 ${(s.examples||[]).length}개 (짝 ${(s.examples||[]).map(normEx).filter(e=>e.input).length}개) · ${new Date(s.updated_at).toLocaleDateString()}</div></div>
     <div><button class="btn gray" style="margin:0" onclick="editStyle('${s.id}')">불러오기</button>
     <button class="btn red" style="margin:0" onclick="delStyle('${s.id}')">삭제</button></div></div>`).join('')
     : '<p class="hint">아직 없습니다. 위에서 예시를 넣고 분석해 보세요.</p>';
 }
 function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function splitExamples(t){ return t.split(/\n\s*-{3,}\s*\n/).map(x=>x.trim()).filter(Boolean); }
+// 예시 하나 = { input: '학생 자료'(없을 수 있음), output: '세특' }  (예전 저장분은 문자열)
+function normEx(e){ return typeof e === 'string' ? { input:'', output:e } : { input:(e.input||'').trim(), output:(e.output||'').trim() }; }
+function splitExamples(t){
+  return t.split(/\n\s*-{3,}\s*\n/).map(b => b.trim()).filter(Boolean).map(b => {
+    const m = b.match(/\[자료\]([\s\S]*?)\[세특\]([\s\S]*)/);
+    if (m) return { input: m[1].trim(), output: m[2].trim() };
+    return { input:'', output: b.replace(/^\[세특\]/, '').trim() };
+  }).filter(e => e.output);
+}
+function joinExamples(list){
+  return (list||[]).map(normEx).map(e => e.input ? `[자료]\n${e.input}\n[세특]\n${e.output}` : e.output).join('\n---\n');
+}
+function updateCount(){
+  const ex = splitExamples($('s-examples').value);
+  const pairs = ex.filter(e => e.input).length;
+  $('s-count').textContent = ex.length ? `— ${ex.length}개 인식 (자료+세특 짝 ${pairs}개, 세특만 ${ex.length - pairs}개)` : '';
+}
 const styleById = id => myStyles.find(s => s.id === id);
 
-window.editStyle = id => { const s = styleById(id); $('s-name').value = s.name; $('s-examples').value = (s.examples||[]).join('\n---\n'); $('s-guide').value = s.guide; window.scrollTo(0,0); };
+window.editStyle = id => { const s = styleById(id); $('s-name').value = s.name; $('s-examples').value = joinExamples(s.examples); $('s-guide').value = s.guide; updateCount(); window.scrollTo(0,0); };
 window.delStyle = async id => {
   if (!confirm('이 스타일을 삭제할까요?')) return;
   const { error } = await sb.from('styles').delete().eq('id', id);
@@ -342,15 +364,54 @@ async function callGPT(messages){
 }
 
 /* ---------- 스타일 분석 ---------- */
+$('s-examples').addEventListener('input', updateCount);
+
+$('s-file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try{
+    let rows;
+    if (/\.csv$/i.test(f.name)) rows = parseCSV(await f.text());
+    else {
+      const wb = XLSX.read(await f.arrayBuffer(), { type:'array' });
+      rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header:1, defval:'' }).map(r => r.map(c => String(c)));
+    }
+    const list = rows.slice(1).map(r => ({ input:(r[0]||'').trim(), output:(r[1]||'').trim() })).filter(x => x.output);
+    if (!list.length) return alert('B열(세특)에 내용이 있는 줄이 없습니다. A열 자료, B열 세특 순서인지 확인해 주세요.');
+    const cur = $('s-examples').value.trim();
+    $('s-examples').value = (cur ? cur + '\n---\n' : '') + joinExamples(list);
+    updateCount();
+    $('s-status').textContent = `${list.length}명 분량을 불러왔습니다. 확인 후 '스타일 분석'을 누르세요.`;
+  }catch(err){ alert('파일을 읽지 못했습니다: ' + err.message); }
+  e.target.value = '';
+};
+
+// 분석에 보낼 예시를 길이 제한 안에서 고르기
+function fitExamples(ex, limit){
+  const out = []; let used = 0;
+  for (const e of ex){
+    const len = e.input.length + e.output.length;
+    if (used + len > limit) break;
+    out.push(e); used += len;
+  }
+  return out;
+}
+
 $('s-analyze').onclick = async () => {
-  const ex = splitExamples($('s-examples').value);
-  if (ex.length < 2) return alert('예시 세특을 2개 이상 넣어 주세요. (--- 로 구분)');
-  const btn = $('s-analyze'); btn.disabled = true; $('s-status').textContent = '분석 중...';
+  const all = splitExamples($('s-examples').value);
+  if (all.length < 2) return alert('예시를 2개 이상 넣어 주세요. (학생 사이는 --- 로 구분)');
+  const ex = fitExamples(all, 90000);
+  const hasPairs = ex.some(e => e.input);
+  const btn = $('s-analyze'); btn.disabled = true;
+  $('s-status').textContent = `분석 중... (${ex.length}개 사용${ex.length < all.length ? `, 길이 제한으로 ${all.length - ex.length}개 제외` : ''})`;
+  const body = ex.map((e,i) => e.input
+    ? `(${i+1})\n[교사가 받은 자료]\n${e.input}\n[교사가 쓴 세특]\n${e.output}`
+    : `(${i+1})\n[교사가 쓴 세특]\n${e.output}`).join('\n\n');
   try{
     $('s-guide').value = await callGPT([
       {role:'system', content:'너는 한국 고등학교 학교생활기록부 "과목별 세부능력 및 특기사항" 문체 분석가다.'},
       {role:'user', content:
-`다음은 한 교사가 직접 쓴 세특 예시들이다. 이 교사의 문체를 다른 학생 자료에 그대로 재현할 수 있도록 구체적인 '스타일 가이드'를 한국어로 작성하라.
+`다음은 한 교사가 직접 쓴 세특 예시들이다.${hasPairs ? ' 일부는 교사가 받은 학생 자료와 그 자료로 실제 쓴 세특이 짝지어져 있다.' : ''}
+이 교사의 방식을 다른 학생 자료에 그대로 재현할 수 있도록 구체적인 '스타일 가이드'를 한국어로 작성하라.
 
 다음 항목을 반드시 포함:
 1. 문장 종결 방식 (예: ~함, ~임, ~보임, ~돋보임 등과 그 비율)
@@ -359,10 +420,15 @@ $('s-analyze').onclick = async () => {
 4. 자주 쓰는 표현·연결어·평가 어휘 (실제 예시에서 짧게 인용)
 5. 학생 역량을 서술하는 방식 (구체적 근거를 어떻게 붙이는지)
 6. 이 교사가 쓰지 않는 표현이나 피하는 방식
-7. 기타 특징 (괄호 사용, 교과 개념어 밀도, 수치 사용 등)
+7. 기타 특징 (괄호 사용, 교과 개념어 밀도, 수치 사용 등)${hasPairs ? `
+8. [자료 → 세특 변환 방식] 짝지어진 예시를 비교해서:
+   - 자료 중 무엇을 골라 쓰고 무엇을 버리는지
+   - 짧은 메모를 어떻게 풀어 쓰는지 (교과 개념어 보강, 과정 묘사, 역량 해석 등)
+   - 자료에 없던 내용을 덧붙이는 경우가 있다면 어떤 종류인지 (단, 사실을 지어내는 것은 허용하지 않는다는 전제로 정리)
+   - 자료 순서와 세특 서술 순서의 관계` : ''}
 
 [예시]
-${ex.map((e,i)=>`(${i+1})\n${e}`).join('\n\n')}`}
+${body}`}
     ]);
     $('s-status').textContent = '분석 완료. 내용을 확인하고 저장하세요.';
   }catch(e){ $('s-status').textContent = '오류: ' + e.message; }
@@ -402,14 +468,21 @@ function buildMessages(input, {styleId, subject, bytes, extra}){
 - 과장된 수식어 나열보다 구체적 행동과 근거로 역량을 드러낸다.
 - 분량: NEIS 기준 ${bytes}바이트 이내 (한글 약 ${chars}자 이내). 한 문단으로 쓴다.
 - 세특 본문만 출력한다. 제목, 설명, 따옴표를 붙이지 않는다.`;
+  const shots = [];
   if (s){
     sys += `\n\n[이 교사의 스타일 가이드 — 반드시 따를 것]\n${s.guide}`;
-    const ex = s.examples || [];
-    if (ex.length) sys += `\n\n[이 교사가 실제로 쓴 예시 — 문체·구조·어휘를 본받되 내용은 베끼지 말 것]\n` + ex.slice(0,6).map((e,i)=>`(${i+1}) ${e}`).join('\n\n');
+    const ex = (s.examples || []).map(normEx);
+    const pairs = fitExamples(ex.filter(e => e.input), 24000).slice(0, 6);
+    const only = fitExamples(ex.filter(e => !e.input), 12000).slice(0, pairs.length ? 3 : 6);
+    if (only.length) sys += `\n\n[이 교사가 실제로 쓴 세특 예시 — 문체·구조·어휘를 본받되 내용은 베끼지 말 것]\n` + only.map((e,i)=>`(${i+1}) ${e.output}`).join('\n\n');
+    if (pairs.length){
+      sys += `\n\n이어지는 대화의 앞부분은 이 교사가 실제로 받은 자료와 직접 쓴 세특이다. 자료를 골라 풀어 쓰는 방식과 문체를 그대로 따르되, 마지막 학생의 자료에 없는 사실은 쓰지 않는다.`;
+      pairs.forEach(e => shots.push({role:'user', content:`[학생 자료]\n${e.input}`}, {role:'assistant', content:e.output}));
+    }
   }
   let user = `과목: ${subject || '(미지정)'}\n\n[학생 자료]\n${input}`;
   if (extra) user += `\n\n[추가 요청]\n${extra}`;
-  return [{role:'system', content:sys}, {role:'user', content:user}];
+  return [{role:'system', content:sys}, ...shots, {role:'user', content:user}];
 }
 
 async function generate(input, opts){
@@ -567,7 +640,7 @@ $('c-import').onchange = async e => {
   let n = 0;
   for (const s of arr){
     if (!s.name || !s.guide) continue;
-    const { error } = await saveStyle(s.name, s.guide, Array.isArray(s.examples) ? s.examples : []);
+    const { error } = await saveStyle(s.name, s.guide, Array.isArray(s.examples) ? s.examples.map(normEx) : []);
     if (!error) n++;
   }
   alert(`${n}개 가져옴`); loadStyles(); e.target.value = '';
