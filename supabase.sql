@@ -30,3 +30,77 @@ create policy "own styles" on public.styles
 drop policy if exists "own settings" on public.user_settings;
 create policy "own settings" on public.user_settings
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- =========================================================
+-- 4) 가입 승인 기능
+-- =========================================================
+
+-- 관리자 목록 (맨 아래에서 선생님 이메일을 넣습니다)
+create table if not exists public.admins (
+  email text primary key
+);
+alter table public.admins enable row level security;  -- 정책이 없으므로 앱에서는 읽거나 고칠 수 없음
+
+-- 가입자 승인 상태
+create table if not exists public.members (
+  user_id     uuid primary key references auth.users(id) on delete cascade,
+  email       text,
+  name        text,
+  status      text not null default 'pending' check (status in ('pending','approved','rejected')),
+  created_at  timestamptz not null default now(),
+  decided_at  timestamptz
+);
+alter table public.members enable row level security;
+
+-- 지금 로그인한 사람이 (이메일 인증된) 관리자인지
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.admins a
+    join auth.users u on lower(u.email) = lower(a.email)
+    where u.id = auth.uid() and u.email_confirmed_at is not null
+  );
+$$;
+
+-- 지금 로그인한 사람이 사용 승인됐는지 (관리자는 항상 승인)
+create or replace function public.is_approved()
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.is_admin() or exists (
+    select 1 from public.members where user_id = auth.uid() and status = 'approved'
+  );
+$$;
+
+drop policy if exists "see own or admin" on public.members;
+create policy "see own or admin" on public.members
+  for select using (user_id = auth.uid() or public.is_admin());
+
+drop policy if exists "admin decides" on public.members;
+create policy "admin decides" on public.members
+  for update using (public.is_admin()) with check (public.is_admin());
+
+-- 새로 가입하면 자동으로 '승인 대기' 등록
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.members (user_id, email, name)
+  values (new.id, new.email,
+          coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name'))
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- 이미 가입한 사람들도 대기 목록에 넣기
+insert into public.members (user_id, email, name)
+select id, email, coalesce(raw_user_meta_data->>'full_name', raw_user_meta_data->>'name')
+from auth.users
+on conflict (user_id) do nothing;
+
+-- ★ 관리자 이메일: 아래 주소를 선생님 Google(또는 가입) 이메일로 바꾸고 실행하세요.
+insert into public.admins (email) values ('여기에_선생님_이메일@gmail.com')
+on conflict do nothing;

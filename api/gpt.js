@@ -1,5 +1,5 @@
 // 로그인한 사용자만 GPT를 호출할 수 있게 하는 서버 함수 (Vercel Serverless)
-// 환경변수: OPENAI_API_KEY, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, OPENAI_MODEL(선택), ALLOWED_EMAILS(선택)
+// 환경변수: OPENAI_API_KEY, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, OPENAI_MODEL(선택)
 
 export const config = { maxDuration: 60 };
 
@@ -31,11 +31,17 @@ export default async function handler(req, res) {
     return res.status(502).json({ error: '로그인 확인에 실패했습니다.' });
   }
 
-  // 2) 허용된 이메일만 사용 (ALLOWED_EMAILS가 비어 있으면 로그인한 모든 사용자 허용)
-  const allowed = (process.env.ALLOWED_EMAILS || '')
-    .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-  if (allowed.length && !allowed.includes((user.email || '').toLowerCase())) {
-    return res.status(403).json({ error: '사용 권한이 없는 계정입니다. 관리자에게 문의하세요.' });
+  // 2) 관리자가 승인한 사용자인지 확인 (Supabase is_approved 함수)
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/is_approved`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` },
+      body: '{}'
+    });
+    const ok = r.ok ? await r.json() : false;
+    if (ok !== true) return res.status(403).json({ error: '아직 관리자 승인이 나지 않은 계정입니다.' });
+  } catch (e) {
+    return res.status(502).json({ error: '승인 여부 확인에 실패했습니다.' });
   }
 
   // 3) 요청 검사

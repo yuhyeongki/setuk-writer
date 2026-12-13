@@ -62,6 +62,13 @@
   <div class="status" id="l-status"></div>
 </div>
 
+<div id="pending" class="card hidden" style="max-width:440px;margin:60px auto;text-align:center">
+  <h2>⏳ 승인 대기 중</h2>
+  <p id="p-msg" class="hint" style="font-size:14px"></p>
+  <button class="btn gray" id="p-refresh">다시 확인</button>
+  <button class="btn gray" id="p-logout">로그아웃</button>
+</div>
+
 <div id="app" class="hidden">
 <header>
   <h1>📝 세특 작성 도우미</h1>
@@ -70,6 +77,7 @@
     <button data-tab="batch">일괄 작성</button>
     <button data-tab="style">스타일 학습</button>
     <button data-tab="settings">설정</button>
+    <button data-tab="admin" id="nav-admin" class="hidden">관리 <span id="admin-badge"></span></button>
   </nav>
   <div class="who"><span id="who"></span><button id="logout">로그아웃</button></div>
 </header>
@@ -162,6 +170,18 @@
     <input type="file" id="c-import" accept=".json">
   </div>
 </section>
+<!-- ===== 관리 (관리자만) ===== -->
+<section id="tab-admin" class="hidden">
+  <div class="card">
+    <h2>가입 승인 관리</h2>
+    <p class="hint">새로 가입한 사람은 '대기'로 들어옵니다. 승인한 사람만 세특 생성을 쓸 수 있습니다.</p>
+    <div class="row" style="align-items:end">
+      <div><label>보기</label><select id="a-filter"><option value="pending">대기</option><option value="approved">승인됨</option><option value="rejected">거절됨</option><option value="">전체</option></select></div>
+      <div><button class="btn gray" id="a-refresh" style="margin:0">새로고침</button></div>
+    </div>
+    <table><thead><tr><th>이메일</th><th>이름</th><th style="width:110px">가입일</th><th style="width:80px">상태</th><th style="width:170px"></th></tr></thead><tbody id="a-list"></tbody></table>
+  </div>
+</section>
 </main>
 </div>
 
@@ -181,27 +201,49 @@ let sb, session = null, myStyles = [], banned = DEFAULT_BANNED;
     $('l-status').textContent = '설정 오류: ' + e.message;
     return;
   }
-  sb.auth.onAuthStateChange(async (event, s) => {
-    if (event === 'PASSWORD_RECOVERY'){
-      const pw = prompt('새 비밀번호를 입력하세요 (6자 이상)');
-      if (pw){ const { error } = await sb.auth.updateUser({ password: pw }); alert(error ? '변경 실패: '+error.message : '비밀번호가 변경되었습니다.'); }
-    }
-    setSession(s);
+  sb.auth.onAuthStateChange((event, s) => {
+    setTimeout(async () => {
+      if (event === 'PASSWORD_RECOVERY'){
+        const pw = prompt('새 비밀번호를 입력하세요 (6자 이상)');
+        if (pw){ const { error } = await sb.auth.updateUser({ password: pw }); alert(error ? '변경 실패: '+error.message : '비밀번호가 변경되었습니다.'); }
+      }
+      setSession(s);
+    }, 0);
   });
   const { data } = await sb.auth.getSession();
   setSession(data.session);
 })();
 
-let loadedFor = null;
-function setSession(s){
-  session = s;
-  $('login').classList.toggle('hidden', !!s);
-  $('app').classList.toggle('hidden', !s);
-  if (s){
-    $('who').textContent = s.user.email;
-    if (loadedFor !== s.user.id){ loadedFor = s.user.id; loadUserData(); }
-  } else { loadedFor = null; myStyles = []; }
+let loadedFor = null, isAdmin = false;
+function show(which){
+  ['login','pending','app'].forEach(id => $(id).classList.toggle('hidden', id !== which));
 }
+async function setSession(s){
+  session = s;
+  if (!s){ loadedFor = null; myStyles = []; isAdmin = false; return show('login'); }
+  if (loadedFor === s.user.id) return;
+  loadedFor = s.user.id;
+  await checkAccess();
+}
+async function checkAccess(){
+  const [ap, ad] = await Promise.all([sb.rpc('is_approved'), sb.rpc('is_admin')]);
+  if (ap.error){ show('pending'); $('p-msg').textContent = '승인 정보를 불러오지 못했습니다: ' + ap.error.message; return; }
+  isAdmin = ad.data === true;
+  if (ap.data !== true){
+    const { data } = await sb.from('members').select('status').eq('user_id', session.user.id).maybeSingle();
+    $('p-msg').innerHTML = (data && data.status === 'rejected')
+      ? `${esc(session.user.email)} 계정은 사용 승인이 거절되었습니다.<br>관리자에게 문의하세요.`
+      : `${esc(session.user.email)} 계정으로 가입되었습니다.<br>관리자가 승인하면 바로 사용할 수 있습니다.`;
+    return show('pending');
+  }
+  show('app');
+  $('who').textContent = session.user.email;
+  $('nav-admin').classList.toggle('hidden', !isAdmin);
+  loadUserData();
+  if (isAdmin) loadMembers();
+}
+$('p-refresh').onclick = () => { loadedFor = null; setSession(session); };
+$('p-logout').onclick = () => sb.auth.signOut();
 
 /* ---------- 로그인 ---------- */
 $('l-in').onclick = async () => {
@@ -476,6 +518,32 @@ function download(name, content, type){
   a.href = URL.createObjectURL(new Blob([content], {type}));
   a.download = name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
 }
+
+/* ---------- 관리자: 가입 승인 ---------- */
+const STATUS_KO = { pending:'대기', approved:'승인됨', rejected:'거절됨' };
+async function loadMembers(){
+  const f = $('a-filter').value;
+  let q = sb.from('members').select('*').order('created_at', { ascending:false });
+  if (f) q = q.eq('status', f);
+  const { data, error } = await q;
+  if (error){ $('a-list').innerHTML = `<tr><td colspan="5">불러오기 실패: ${esc(error.message)}</td></tr>`; return; }
+  $('a-list').innerHTML = (data||[]).length ? data.map(m => `<tr>
+    <td>${esc(m.email||'')}</td><td>${esc(m.name||'')}</td>
+    <td>${new Date(m.created_at).toLocaleDateString()}</td>
+    <td class="${m.status==='approved'?'under':m.status==='rejected'?'over':''}">${STATUS_KO[m.status]||m.status}</td>
+    <td>${m.status!=='approved'?`<button class="btn" style="margin:0;padding:6px 10px" onclick="decide('${m.user_id}','approved')">승인</button>`:''}
+        ${m.status!=='rejected'?`<button class="btn red" style="margin:0;padding:6px 10px" onclick="decide('${m.user_id}','rejected')">${m.status==='approved'?'해제':'거절'}</button>`:''}</td>
+  </tr>`).join('') : '<tr><td colspan="5" class="hint">해당하는 사람이 없습니다.</td></tr>';
+  const { count } = await sb.from('members').select('user_id', { count:'exact', head:true }).eq('status','pending');
+  $('admin-badge').textContent = count ? `(${count})` : '';
+}
+window.decide = async (uid, status) => {
+  const { error } = await sb.from('members').update({ status, decided_at: new Date().toISOString() }).eq('user_id', uid);
+  if (error) return alert('변경 실패: ' + error.message);
+  loadMembers();
+};
+$('a-filter').onchange = loadMembers;
+$('a-refresh').onclick = loadMembers;
 
 /* ---------- 설정 ---------- */
 $('c-banned-save').onclick = async () => {

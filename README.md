@@ -42,17 +42,22 @@ supabase.sql     테이블 + 본인 데이터만 보이게 하는 보안 규칙
 | `SUPABASE_URL` | 위에서 복사한 URL | ✅ |
 | `SUPABASE_PUBLISHABLE_KEY` | 위에서 복사한 publishable key | ✅ |
 | `OPENAI_MODEL` | 예: `gpt-4.1` (비우면 gpt-4.1) | |
-| `ALLOWED_EMAILS` | 사용 허용 이메일, 쉼표로 구분 | 권장 |
 
 4. **Deploy**를 누릅니다. 환경변수를 나중에 바꾸면 **Redeploy**해야 적용됩니다.
 
-## 3. 사용 범위 제한 (중요)
+## 3. 가입 승인 (중요)
 
-API 요금은 선생님 키로 나갑니다. 아무나 가입해서 쓰지 못하게 둘 중 하나는 꼭 해 두세요.
+API 요금은 선생님 키로 나갑니다. 그래서 가입한 사람은 관리자가 승인해야만 세특 생성을 쓸 수 있습니다.
 
-- `ALLOWED_EMAILS`에 쓸 사람 이메일만 적기 → 목록에 없는 계정은 가입해도 GPT를 못 씁니다.
-- 또는 Supabase **Authentication → Sign In / Providers**에서 **Allow new users to sign up**을 끄고, **Users → Invite user**로 초대하기.
+1. `supabase.sql` 맨 아래 줄의 `여기에_선생님_이메일@gmail.com`을 선생님 이메일로 바꿔서 실행합니다.
+   (이미 실행했다면 SQL Editor에서 아래 한 줄만 실행해도 됩니다.)
+   ```sql
+   insert into public.admins (email) values ('선생님이메일@gmail.com') on conflict do nothing;
+   ```
+2. 선생님이 그 이메일로 로그인하면 **관리** 탭이 보입니다.
+3. 다른 사람이 가입하면 '승인 대기' 화면이 뜨고, 관리 탭의 **대기** 목록에 나타납니다. **승인**을 누르면 바로 사용할 수 있습니다.
 
+관리자를 더 두려면 `admins` 테이블에 이메일을 추가하면 됩니다.
 OpenAI 대시보드의 **Limits**에서 월 사용 한도도 정해 두면 안전합니다.
 
 ## 4. 처음 사용
