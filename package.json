@@ -1,0 +1,6 @@
+{
+  "name": "setuk-writer",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" }
+}

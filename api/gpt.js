@@ -1,0 +1,73 @@
+// 로그인한 사용자만 GPT를 호출할 수 있게 하는 서버 함수 (Vercel Serverless)
+// 환경변수: OPENAI_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY, OPENAI_MODEL(선택), ALLOWED_EMAILS(선택)
+
+export const config = { maxDuration: 60 };
+
+const MAX_MESSAGES = 12;
+const MAX_CHARS = 60000;
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'POST만 허용됩니다.' });
+
+  const { SUPABASE_URL, SUPABASE_ANON_KEY, OPENAI_API_KEY } = process.env;
+  const model = process.env.OPENAI_MODEL || 'gpt-4.1';
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !OPENAI_API_KEY) {
+    return res.status(500).json({ error: '서버 환경변수가 설정되지 않았습니다.' });
+  }
+
+  // 1) Supabase 로그인 토큰 확인
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) return res.status(401).json({ error: '로그인이 필요합니다.' });
+
+  let user;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY }
+    });
+    if (!r.ok) return res.status(401).json({ error: '로그인이 만료되었습니다. 다시 로그인해 주세요.' });
+    user = await r.json();
+  } catch (e) {
+    return res.status(502).json({ error: '로그인 확인에 실패했습니다.' });
+  }
+
+  // 2) 허용된 이메일만 사용 (ALLOWED_EMAILS가 비어 있으면 로그인한 모든 사용자 허용)
+  const allowed = (process.env.ALLOWED_EMAILS || '')
+    .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  if (allowed.length && !allowed.includes((user.email || '').toLowerCase())) {
+    return res.status(403).json({ error: '사용 권한이 없는 계정입니다. 관리자에게 문의하세요.' });
+  }
+
+  // 3) 요청 검사
+  const messages = req.body && req.body.messages;
+  if (!Array.isArray(messages) || !messages.length || messages.length > MAX_MESSAGES) {
+    return res.status(400).json({ error: '잘못된 요청입니다.' });
+  }
+  let total = 0;
+  for (const m of messages) {
+    if (!m || !['system', 'user', 'assistant'].includes(m.role) || typeof m.content !== 'string') {
+      return res.status(400).json({ error: '잘못된 메시지 형식입니다.' });
+    }
+    total += m.content.length;
+  }
+  if (total > MAX_CHARS) return res.status(400).json({ error: '입력이 너무 깁니다.' });
+
+  // 4) OpenAI 호출
+  const body = { model, messages };
+  if (!/^(gpt-5|o\d)/i.test(model)) body.temperature = 0.7;
+
+  try {
+    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_API_KEY}` },
+      body: JSON.stringify(body)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      return res.status(r.status).json({ error: (j.error && j.error.message) || `OpenAI 오류 (${r.status})` });
+    }
+    const text = (j.choices?.[0]?.message?.content || '').trim();
+    return res.status(200).json({ text, model });
+  } catch (e) {
+    return res.status(502).json({ error: 'OpenAI 연결에 실패했습니다.' });
+  }
+}

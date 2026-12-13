@@ -1,0 +1,61 @@
+# 세특 작성 도우미 (클라우드 버전)
+
+로그인한 선생님마다 자기 스타일을 저장하고, 그 문체로 세특을 써 주는 웹앱입니다.
+OpenAI API 키는 Vercel 서버에만 있고 브라우저에는 내려가지 않습니다.
+
+```
+index.html       화면 (로그인, 세특 쓰기, 일괄 작성, 스타일 학습, 설정)
+api/gpt.js       로그인 확인 후 OpenAI 호출 (서버)
+api/config.js    Supabase 공개 접속 정보 전달 (서버)
+supabase.sql     테이블 + 본인 데이터만 보이게 하는 보안 규칙
+```
+
+## 1. Supabase 준비
+
+1. Supabase에서 새 프로젝트를 만듭니다. (기존 프로젝트를 써도 됩니다.)
+2. **SQL Editor**에 `supabase.sql` 내용을 붙여 넣고 **Run**합니다.
+3. **Project Settings → API**에서 아래 두 값을 복사해 둡니다.
+   - Project URL → `SUPABASE_URL`
+   - anon public key → `SUPABASE_ANON_KEY`
+4. **Authentication → URL Configuration**
+   - Site URL: Vercel 배포 주소 (예: `https://setuk.vercel.app`)
+   - Redirect URLs에도 같은 주소를 추가합니다. (가입 확인, 비밀번호 재설정 메일 링크용)
+
+## 2. GitHub → Vercel 배포
+
+1. 이 폴더를 GitHub 저장소로 올립니다.
+2. Vercel에서 **Add New → Project**로 저장소를 가져옵니다. Framework Preset은 **Other**를 고릅니다.
+3. **Environment Variables**에 다음을 넣습니다.
+
+| 이름 | 값 | 필수 |
+|---|---|---|
+| `OPENAI_API_KEY` | OpenAI API 키 | ✅ |
+| `SUPABASE_URL` | 위에서 복사한 URL | ✅ |
+| `SUPABASE_ANON_KEY` | 위에서 복사한 anon key | ✅ |
+| `OPENAI_MODEL` | 예: `gpt-4.1` (비우면 gpt-4.1) | |
+| `ALLOWED_EMAILS` | 사용 허용 이메일, 쉼표로 구분 | 권장 |
+
+4. **Deploy**를 누릅니다. 환경변수를 나중에 바꾸면 **Redeploy**해야 적용됩니다.
+
+## 3. 사용 범위 제한 (중요)
+
+API 요금은 선생님 키로 나갑니다. 아무나 가입해서 쓰지 못하게 둘 중 하나는 꼭 해 두세요.
+
+- `ALLOWED_EMAILS`에 쓸 사람 이메일만 적기 → 목록에 없는 계정은 가입해도 GPT를 못 씁니다.
+- 또는 Supabase **Authentication → Sign In / Providers**에서 **Allow new users to sign up**을 끄고, **Users → Invite user**로 초대하기.
+
+OpenAI 대시보드의 **Limits**에서 월 사용 한도도 정해 두면 안전합니다.
+
+## 4. 처음 사용
+
+1. 배포 주소에 들어가 회원가입 → 확인 메일의 링크 클릭 → 로그인
+2. **스타일 학습** 탭: 예전 세특을 `---`로 나눠 넣고 분석 → 저장
+3. **세특 쓰기** 또는 **일괄 작성**(CSV: `번호, 자료`)
+
+예전 단일 파일 버전에서 '스타일 내보내기'한 JSON이 있으면 **설정 → 스타일 가져오기**로 옮길 수 있습니다.
+
+## 데이터 저장 위치
+
+- 스타일 가이드, 예시 세특, 금지어 목록 → Supabase (계정마다 분리, 본인만 접근 가능)
+- 학생 자료와 생성된 세특 → 저장하지 않음 (생성할 때 OpenAI로만 전달)
+- 학생 이름 대신 번호나 가명을 쓰는 것을 권장합니다.
