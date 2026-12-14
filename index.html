@@ -121,20 +121,33 @@
 <!-- ===== 일괄 작성 ===== -->
 <section id="tab-batch" class="hidden">
   <div class="card">
-    <h2>CSV로 여러 학생 한 번에</h2>
-    <p class="hint">엑셀에서 <b>번호, 자료</b> 두 열로 정리한 뒤 'CSV UTF-8'로 저장해서 올리세요. 첫 줄은 제목 줄입니다.<br>이름 대신 번호나 가명을 쓰면 개인정보가 외부로 나가지 않아 안전합니다.</p>
+    <h2>여러 학생 한 번에</h2>
+    <p class="hint">이름 대신 번호나 가명을 쓰면 개인정보가 외부로 나가지 않아 안전합니다.</p>
     <div class="row">
       <div><label>스타일</label><select id="b-style"></select></div>
       <div><label>과목</label><input id="b-subject" placeholder="예: 통합과학2"></div>
       <div><label>최대 바이트</label><input id="b-bytes" type="number" value="1500"></div>
     </div>
-    <label>CSV 파일</label>
-    <input type="file" id="b-file" accept=".csv">
-    <button class="btn" id="b-go">일괄 생성 시작</button>
+    <label>추가 요청 (선택, 모든 학생에게 적용)</label>
+    <input id="b-extra" placeholder="예: 탐구 역량을 강조">
+
+    <div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:14px">
+      <b style="font-size:14px">방법 1. 학생별 파일 여러 개 — 파일 1개당 세특 1개</b>
+      <p class="hint" style="margin-top:4px">PDF, PPT, 워드, 한글 hwpx, 텍스트. 파일 이름이 결과표의 번호 칸에 들어가니 <b>파일 이름을 학번이나 번호로</b> 해 두면 편합니다. (예: 10203.pdf)</p>
+      <input type="file" id="b-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.txt,.md">
+      <button class="btn" id="b-go-files">파일로 일괄 생성</button>
+    </div>
+
+    <div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px">
+      <b style="font-size:14px">방법 2. CSV 한 개 — 한 줄에 학생 한 명</b>
+      <p class="hint" style="margin-top:4px">엑셀에서 <b>번호, 자료</b> 두 열로 정리한 뒤 'CSV UTF-8'로 저장하세요. 첫 줄은 제목 줄입니다.</p>
+      <input type="file" id="b-file" accept=".csv">
+      <button class="btn" id="b-go">CSV로 일괄 생성</button>
+    </div>
     <button class="btn red hidden" id="b-stop">중지</button>
     <button class="btn gray" id="b-dl" disabled>결과 CSV 다운로드</button>
     <div class="status" id="b-status"></div>
-    <table id="b-table" class="hidden"><thead><tr><th style="width:70px">번호</th><th>세특</th><th style="width:80px">바이트</th></tr></thead><tbody></tbody></table>
+    <table id="b-table" class="hidden"><thead><tr><th style="width:110px">번호</th><th>세특</th><th style="width:80px">바이트</th><th style="width:64px"></th></tr></thead><tbody></tbody></table>
   </div>
 </section>
 
@@ -677,28 +690,59 @@ function parseCSV(text){
 const csvCell = v => '"' + String(v).replace(/"/g,'""') + '"';
 
 let batchResults = [], stopFlag = false;
+const batchOpts = () => ({ styleId: $('b-style').value, subject: $('b-subject').value.trim(),
+                           bytes: +$('b-bytes').value || 1500, extra: $('b-extra').value.trim() });
+
+// items: [{ id, getData: async () => '자료 텍스트' }]
+async function runBatch(items){
+  const opts = batchOpts();
+  batchResults = []; stopFlag = false;
+  const tb = $('b-table').querySelector('tbody'); tb.innerHTML = ''; $('b-table').classList.remove('hidden');
+  ['b-go','b-go-files'].forEach(id => $(id).disabled = true);
+  $('b-stop').classList.remove('hidden'); $('b-dl').disabled = true;
+  for (let i = 0; i < items.length; i++){
+    if (stopFlag) break;
+    const { id } = items[i];
+    $('b-status').textContent = `${i+1} / ${items.length} 작성 중... (${id})`;
+    let data = '', out = '';
+    try{
+      data = (await items[i].getData() || '').trim();
+      out = data ? await generate(data, opts) : '(자료 없음 — 글자를 읽지 못했습니다)';
+    }catch(e){ out = '[오류] ' + e.message; }
+    batchResults.push({ id, data, out });
+    const n = batchResults.length - 1, b = neisBytes(out);
+    tb.insertAdjacentHTML('beforeend', `<tr><td>${esc(id)}</td><td style="white-space:pre-wrap">${esc(out)}</td>
+      <td class="${b>opts.bytes?'over':'under'}">${b}</td>
+      <td><button class="btn gray" style="margin:0;padding:6px 10px" onclick="copyRow(${n}, this)">복사</button></td></tr>`);
+  }
+  $('b-status').textContent = stopFlag ? `중지됨 (${batchResults.length}명 완료)` : `완료 (${batchResults.length}명)`;
+  ['b-go','b-go-files'].forEach(id => $(id).disabled = false);
+  $('b-stop').classList.add('hidden'); $('b-dl').disabled = !batchResults.length;
+}
+window.copyRow = async (n, btn) => {
+  try{ await navigator.clipboard.writeText(batchResults[n].out); btn.textContent = '복사됨'; setTimeout(() => btn.textContent = '복사', 1200); }
+  catch(e){ alert('복사에 실패했습니다.'); }
+};
+
+$('b-go-files').onclick = () => {
+  const files = [...$('b-files').files];
+  if (!files.length) return alert('학생 파일을 선택해 주세요. (여러 개 선택 가능)');
+  files.sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric:true }));
+  runBatch(files.map(f => ({
+    id: f.name.replace(/\.[^.]+$/, ''),
+    getData: async () => {
+      let t = (await extractText(f)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      return t.length > MAX_FILE_CHARS ? t.slice(0, MAX_FILE_CHARS) : t;
+    }
+  })));
+};
+
 $('b-go').onclick = async () => {
   const f = $('b-file').files[0];
   if (!f) return alert('CSV 파일을 선택해 주세요.');
   const rows = parseCSV(await f.text()).slice(1);
   if (!rows.length) return alert('CSV에 학생 데이터가 없습니다.');
-  const opts = { styleId: $('b-style').value, subject: $('b-subject').value.trim(), bytes: +$('b-bytes').value || 1500, extra:'' };
-  batchResults = []; stopFlag = false;
-  const tb = $('b-table').querySelector('tbody'); tb.innerHTML = ''; $('b-table').classList.remove('hidden');
-  $('b-go').disabled = true; $('b-stop').classList.remove('hidden'); $('b-dl').disabled = true;
-  for (let i=0;i<rows.length;i++){
-    if (stopFlag) break;
-    const id = (rows[i][0]||'').trim(), data = rows[i].slice(1).join(', ').trim();
-    $('b-status').textContent = `${i+1} / ${rows.length} 작성 중... (${id})`;
-    let out = '';
-    try{ out = data ? await generate(data, opts) : '(자료 없음)'; }
-    catch(e){ out = '[오류] ' + e.message; }
-    batchResults.push({id, data, out});
-    const b = neisBytes(out);
-    tb.insertAdjacentHTML('beforeend', `<tr><td>${esc(id)}</td><td style="white-space:pre-wrap">${esc(out)}</td><td class="${b>opts.bytes?'over':'under'}">${b}</td></tr>`);
-  }
-  $('b-status').textContent = stopFlag ? `중지됨 (${batchResults.length}명 완료)` : `완료 (${batchResults.length}명)`;
-  $('b-go').disabled = false; $('b-stop').classList.add('hidden'); $('b-dl').disabled = !batchResults.length;
+  runBatch(rows.map(r => ({ id: (r[0]||'').trim(), getData: async () => r.slice(1).join(', ') })));
 };
 $('b-stop').onclick = () => { stopFlag = true; };
 $('b-dl').onclick = () => {
