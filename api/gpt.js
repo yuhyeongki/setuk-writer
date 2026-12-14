@@ -49,13 +49,24 @@ export default async function handler(req, res) {
   if (!Array.isArray(messages) || !messages.length || messages.length > MAX_MESSAGES) {
     return res.status(400).json({ error: '잘못된 요청입니다.' });
   }
-  let total = 0;
+  let total = 0, images = 0;
+  const IMG_URL = /^data:image\/(png|jpe?g|webp|gif);base64,/;
   for (const m of messages) {
-    if (!m || !['system', 'user', 'assistant'].includes(m.role) || typeof m.content !== 'string') {
+    if (!m || !['system', 'user', 'assistant'].includes(m.role)) {
       return res.status(400).json({ error: '잘못된 메시지 형식입니다.' });
     }
-    total += m.content.length;
+    if (typeof m.content === 'string') { total += m.content.length; continue; }
+    // 사용자 메시지에 한해 글+이미지 묶음 허용 (이미지 해석용)
+    if (m.role !== 'user' || !Array.isArray(m.content)) {
+      return res.status(400).json({ error: '잘못된 메시지 형식입니다.' });
+    }
+    for (const part of m.content) {
+      if (part && part.type === 'text' && typeof part.text === 'string') total += part.text.length;
+      else if (part && part.type === 'image_url' && IMG_URL.test(part.image_url?.url || '')) images++;
+      else return res.status(400).json({ error: '잘못된 메시지 형식입니다.' });
+    }
   }
+  if (images > 4) return res.status(400).json({ error: '이미지는 한 번에 4장까지 보낼 수 있습니다.' });
   if (total > MAX_CHARS) return res.status(400).json({ error: '입력이 너무 깁니다.' });
 
   // 4) OpenAI 호출

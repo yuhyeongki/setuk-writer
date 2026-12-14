@@ -109,8 +109,8 @@
     </div>
     <label>학생 자료 (활동 기록, 보고서 요약, 발표 내용, 관찰 메모 등)</label>
     <textarea id="w-input" style="min-height:200px" placeholder="예)&#10;- 판 구조론 단원에서 '히말라야 산맥 형성 과정' 주제로 모둠 발표, 자료 조사 담당&#10;- 지진파 자료로 진앙 찾기 실습 때 오차 원인을 스스로 분석함&#10;- 수업 후 질문: 맨틀 대류만으로 판 이동을 설명할 수 있는지"></textarea>
-    <label>자료 파일 넣기 (PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트 — 넣으면 위 학생 자료가 새 내용으로 바뀝니다. 한 학생 파일 여러 개는 한 번에 같이 넣으세요)</label>
-    <input type="file" id="w-file" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md,.csv">
+    <label>자료 파일 넣기 (PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트, 사진·이미지 — 넣으면 위 학생 자료가 새 내용으로 바뀝니다. 한 학생 파일 여러 개는 한 번에 같이 넣으세요)</label>
+    <input type="file" id="w-file" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md,.csv,.jpg,.jpeg,.png,.webp,.gif,.bmp">
     <div class="hint" id="w-file-status"></div>
     <label>추가 요청 (선택)</label>
     <input id="w-extra" placeholder="예: 탐구 역량을 강조, 진로(지질학)와 연결">
@@ -145,8 +145,8 @@
 
     <div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:14px">
       <b style="font-size:14px">방법 1. 학생별 파일 여러 개 — 파일 1개당 세특 1개</b>
-      <p class="hint" style="margin-top:4px">PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트. 파일 이름이 결과표의 번호 칸에 들어가니 <b>파일 이름을 학번이나 번호로</b> 해 두면 편합니다. (예: 10203.pdf)</p>
-      <input type="file" id="b-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md">
+      <p class="hint" style="margin-top:4px">PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트, 사진·이미지. 파일 이름이 결과표의 번호 칸에 들어가니 <b>파일 이름을 학번이나 번호로</b> 해 두면 편합니다. (예: 10203.pdf)</p>
+      <input type="file" id="b-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md,.jpg,.jpeg,.png,.webp,.gif,.bmp">
       <button class="btn" id="b-go-files">파일로 일괄 생성</button>
     </div>
 
@@ -182,8 +182,8 @@
     </div>
     <div style="border:1px dashed var(--line);border-radius:10px;padding:12px;margin-top:12px">
       <b style="font-size:14px">파일로 짝 하나씩 추가</b>
-      <label>학생 자료 파일 (PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트 — 여러 개 가능)</label>
-      <input type="file" id="p-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md,.csv">
+      <label>학생 자료 파일 (PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트, 사진·이미지 — 여러 개 가능)</label>
+      <input type="file" id="p-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md,.csv,.jpg,.jpeg,.png,.webp,.gif,.bmp">
       <label>학생 자료 (파일 내용이 여기에 들어옵니다. 직접 써도 됩니다)</label>
       <textarea id="p-input" style="min-height:100px"></textarea>
       <label>이 자료로 실제로 쓴 세특</label>
@@ -456,7 +456,7 @@ function loadScript(src){
     document.head.appendChild(el);
   }));
 }
-const MAX_FILE_CHARS = 20000;
+const MAX_FILE_CHARS = 40000;
 function xmlParas(xml, pTag, tTag){
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   return [...doc.getElementsByTagName(pTag)]
@@ -519,9 +519,93 @@ async function readHwp(file){
   return lines.join('\n');
 }
 
-async function extractText(file){
+/* ---------- 이미지 → 글 (GPT가 글자는 받아 적고 그림은 자세히 설명) ---------- */
+const IMG_EXT = ['jpg','jpeg','png','webp','gif','bmp'];
+const MAX_IMAGES_PER_FILE = 10;
+const MIN_EMBEDDED_IMAGE_BYTES = 15000;   // 아이콘·장식 같은 작은 그림은 건너뜀
+
+// 이미지(Blob 또는 canvas)를 긴 변 1600px JPEG로 줄여 data URL로
+async function toJpegDataURL(src, maxSide = 1600){
+  let bmp = src;
+  if (!(src instanceof HTMLCanvasElement)){
+    try{ bmp = await createImageBitmap(src); }
+    catch(e){ throw new Error('이미지를 열 수 없습니다 (HEIC 사진은 JPG로 바꿔서 넣어 주세요)'); }
+  }
+  const w = bmp.width, h = bmp.height, k = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+async function describeImage(src, label){
+  const url = await toJpegDataURL(src);
+  const text = await callGPT([
+    {role:'system', content:'너는 학생이 제출한 자료의 이미지를 읽고, 교사가 학교생활기록부를 쓸 때 참고할 수 있도록 내용을 글로 자세히 옮기는 도우미다.'},
+    {role:'user', content:[
+      {type:'text', text:
+`이 이미지(${label})를 학생 자료로 쓸 수 있게 글로 옮겨라.
+
+1. 이미지 속 글자(인쇄된 글자, 손글씨 모두)를 빠짐없이 그대로 옮긴다.
+2. 그래프, 표, 도표, 그림, 사진, 실험 장면, 마인드맵 등은 무엇을 나타내는지 구체적이고 길게 설명한다.
+   - 그래프: 제목, 축과 단위, 주요 수치, 추세와 변화, 비교 결과
+   - 표: 행과 열의 항목과 값
+   - 도표·그림·마인드맵: 구성 요소와 화살표·연결 관계, 표현하려는 개념
+   - 실험 사진: 장치와 재료, 진행 과정, 관찰된 결과
+3. 이미지에서 드러나는 학생의 활동, 분석, 생각, 결론을 정리한다. 이미지에 드러나지 않은 것은 추측하지 않는다.
+4. 학생 이름은 "OO"으로 바꾼다. 사람의 얼굴이나 외모는 묘사하지 않는다.
+5. 항목마다 [글자], [손글씨], [그래프], [표], [도표], [그림], [사진], [학생 활동 정리] 같은 머리표를 붙인다. 설명 외의 인사말은 쓰지 않는다.
+
+읽을 내용이 전혀 없으면 "(내용 없음)"이라고만 쓴다.`},
+      {type:'image_url', image_url:{ url }}
+    ]}
+  ]);
+  return text.trim() === '(내용 없음)' ? '' : text.trim();
+}
+
+// zip 안의 그림 파일들 → 설명 목록
+async function describeZipImages(zip, names, label, opt, state){
+  const out = [];
+  for (const n of names){
+    if (state.count >= MAX_IMAGES_PER_FILE){ state.capped = true; break; }
+    const ext = (n.split('.').pop() || '').toLowerCase();
+    if (!IMG_EXT.includes(ext)) continue;
+    const u8 = await zip.file(n).async('uint8array');
+    if (u8.length < MIN_EMBEDDED_IMAGE_BYTES) continue;
+    state.count++;
+    opt.progress?.(`${label} 그림 해석 중... (${state.count}번째)`);
+    try{
+      const d = await describeImage(new Blob([u8]), `${label}의 그림`);
+      if (d) out.push(`[그림 해석]\n${d}`);
+    }catch(e){ state.errors.push(e.message); }
+  }
+  return out;
+}
+function relTargets(xml){
+  return [...new DOMParser().parseFromString(xml, 'application/xml').getElementsByTagName('Relationship')]
+    .map(r => r.getAttribute('Target') || '').filter(t => /media\//.test(t));
+}
+
+// opt.images: 그림도 GPT로 해석할지, opt.progress: 진행 메시지
+async function extractText(file, opt = {}){
   const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const state = { count: 0, capped: false, errors: [] };
+  const finish = t => {
+    if (state.capped) t += `\n\n(그림이 많아 앞의 ${MAX_IMAGES_PER_FILE}개만 해석했습니다)`;
+    if (state.errors.length) t += `\n\n(그림 ${state.errors.length}개는 해석하지 못했습니다: ${state.errors[0]})`;
+    return t;
+  };
+
   if (['txt','md','csv'].includes(ext)) return await file.text();
+
+  if (IMG_EXT.includes(ext) || ext === 'heic'){
+    if (!opt.images) throw new Error('이 칸에서는 이미지를 읽지 않습니다.');
+    opt.progress?.(`${file.name} 그림 해석 중...`);
+    return await describeImage(file, file.name);
+  }
+
   if (ext === 'pdf'){
     if (!window.pdfjsLib) await loadScript(LIBS.pdf);
     pdfjsLib.GlobalWorkerOptions.workerSrc = LIBS.pdfw;
@@ -532,46 +616,81 @@ async function extractText(file){
     }).promise;
     const pages = [];
     for (let i = 1; i <= pdf.numPages; i++){
-      const tc = await (await pdf.getPage(i)).getTextContent();
-      pages.push(tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join('').trim());
+      const page = await pdf.getPage(i);
+      const tc = await page.getTextContent();
+      const t = tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join('').trim();
+      // 글자가 거의 없는 페이지(스캔·사진)는 화면으로 그려서 GPT가 읽음
+      if (opt.images && t.replace(/\s/g, '').length < 40){
+        if (state.count >= MAX_IMAGES_PER_FILE){ state.capped = true; if (t) pages.push(t); continue; }
+        state.count++;
+        opt.progress?.(`${file.name} ${i}쪽 그림 해석 중...`);
+        try{
+          const vp0 = page.getViewport({ scale: 1 });
+          const vp = page.getViewport({ scale: Math.min(3, 1600 / Math.max(vp0.width, vp0.height)) });
+          const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+          await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+          const d = await describeImage(c, `${file.name} ${i}쪽`);
+          pages.push(d ? `[${i}쪽 그림 해석]\n${d}` : t);
+        }catch(e){ state.errors.push(e.message); if (t) pages.push(t); }
+      } else if (t) pages.push(t);
     }
-    return pages.filter(Boolean).join('\n\n');
+    return finish(pages.filter(Boolean).join('\n\n'));
   }
+
   if (['pptx','docx','hwpx'].includes(ext)){
     if (!window.JSZip) await loadScript(LIBS.zip);
     const zip = await JSZip.loadAsync(await file.arrayBuffer());
     if (ext === 'pptx'){
       const names = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort(byNum);
-      const out = [];
+      const out = [], done = new Set();
       for (const [i, n] of names.entries()){
         const lines = xmlParas(await zip.file(n).async('string'), 'a:p', 'a:t');
-        if (lines.length) out.push(`[슬라이드 ${i+1}]\n` + lines.join('\n'));
+        let block = lines.join('\n');
+        if (opt.images){
+          const rel = zip.file(n.replace('slides/', 'slides/_rels/') + '.rels');
+          const media = rel ? relTargets(await rel.async('string'))
+            .map(t => 'ppt/' + t.replace(/^\.\.\//, '')).filter(m => zip.file(m) && !done.has(m)) : [];
+          media.forEach(m => done.add(m));
+          const ds = await describeZipImages(zip, media, `${file.name} 슬라이드 ${i+1}`, opt, state);
+          if (ds.length) block += (block ? '\n' : '') + ds.join('\n');
+        }
+        if (block.trim()) out.push(`[슬라이드 ${i+1}]\n` + block.trim());
       }
-      return out.join('\n\n');
+      return finish(out.join('\n\n'));
     }
+    let text, media;
     if (ext === 'docx'){
       const f = zip.file('word/document.xml');
-      return f ? xmlParas(await f.async('string'), 'w:p', 'w:t').join('\n') : '';
+      text = f ? xmlParas(await f.async('string'), 'w:p', 'w:t').join('\n') : '';
+      media = Object.keys(zip.files).filter(n => /^word\/media\//.test(n)).sort(byNum);
+    } else {
+      const names = Object.keys(zip.files).filter(n => /^Contents\/section\d+\.xml$/i.test(n)).sort(byNum);
+      const lines = [];
+      for (const n of names) lines.push(...xmlParas(await zip.file(n).async('string'), 'hp:p', 'hp:t'));
+      text = lines.join('\n');
+      media = Object.keys(zip.files).filter(n => /^BinData\//i.test(n)).sort();
     }
-    const names = Object.keys(zip.files).filter(n => /^Contents\/section\d+\.xml$/i.test(n)).sort(byNum);
-    const out = [];
-    for (const n of names) out.push(...xmlParas(await zip.file(n).async('string'), 'hp:p', 'hp:t'));
-    return out.join('\n');
+    if (opt.images){
+      const ds = await describeZipImages(zip, media, file.name, opt, state);
+      if (ds.length) text += (text ? '\n\n' : '') + ds.join('\n\n');
+    }
+    return finish(text);
   }
+
   if (ext === 'hwp') return await readHwp(file);
   if (ext === 'ppt' || ext === 'doc') throw new Error(`예전 형식(.${ext})은 읽을 수 없습니다. ${ext==='ppt'?'pptx':'docx'}나 PDF로 저장해서 넣어 주세요.`);
   throw new Error('지원하지 않는 파일 형식입니다.');
 }
 
 // 파일 여러 개 → 텍스트를 이어 붙여 textarea에 추가
-async function filesInto(input, target, statusEl, replace = false){
+async function filesInto(input, target, statusEl, replace = false, images = true){
   const files = [...input.files]; if (!files.length) return;
   const notes = [], parts = [];
   for (const f of files){
     statusEl.textContent = `${f.name} 읽는 중...`;
     try{
-      let t = (await extractText(f)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-      if (!t){ notes.push(`${f.name}: 글자가 없습니다 (스캔 이미지 PDF는 읽을 수 없어요)`); continue; }
+      let t = (await extractText(f, { images, progress: m => statusEl.textContent = m })).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      if (!t){ notes.push(`${f.name}: 읽을 수 있는 내용이 없습니다`); continue; }
       if (t.length > MAX_FILE_CHARS){ t = t.slice(0, MAX_FILE_CHARS); notes.push(`${f.name}: 너무 길어 앞부분 ${MAX_FILE_CHARS.toLocaleString()}자만 넣었습니다`); }
       parts.push(files.length > 1 ? `[${f.name}]\n${t}` : t);
     }catch(e){ notes.push(`${f.name}: ${e.message}`); }
@@ -613,7 +732,7 @@ async function extractForLearning(f){
     }).filter(Boolean).join('\n\n');
   }
   if (ext === 'csv') return parseCSV(await f.text()).map(r => r.map(cell).join(' | ')).join('\n');
-  return (await extractText(f)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return (await extractText(f, { images: false })).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 // 긴 텍스트를 줄 단위로 나누기
@@ -916,7 +1035,7 @@ $('b-go-files').onclick = () => {
   runBatch(files.map(f => ({
     id: f.name.replace(/\.[^.]+$/, ''),
     getData: async () => {
-      let t = (await extractText(f)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      let t = (await extractText(f, { images: true, progress: m => $('b-status').textContent = m })).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       return t.length > MAX_FILE_CHARS ? t.slice(0, MAX_FILE_CHARS) : t;
     }
   })));
