@@ -39,6 +39,9 @@
   table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
   th,td{border:1px solid var(--line);padding:8px;vertical-align:top;text-align:left}
   th{background:var(--soft)}
+  .chips{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);background:var(--field);color:var(--text);padding:6px 12px;border-radius:999px;cursor:pointer;font-size:13px}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
   .hidden{display:none!important}
   .status{font-size:13px;color:var(--sub);margin-top:8px}
   #login{max-width:400px;margin:60px auto}
@@ -93,7 +96,7 @@
     <div class="row">
       <div><label>스타일</label><select id="w-style"></select></div>
       <div><label>과목</label><input id="w-subject" placeholder="예: 지구과학Ⅰ"></div>
-      <div><label>최대 바이트 (NEIS 기준)</label><input id="w-bytes" type="number" value="1500"></div>
+      <div><label>최대 바이트 (NEIS 기준)</label><div class="chips" data-for="w-bytes"></div><input id="w-bytes" type="number" value="1500"></div>
     </div>
     <label>학생 자료 (활동 기록, 보고서 요약, 발표 내용, 관찰 메모 등)</label>
     <textarea id="w-input" style="min-height:200px" placeholder="예)&#10;- 판 구조론 단원에서 '히말라야 산맥 형성 과정' 주제로 모둠 발표, 자료 조사 담당&#10;- 지진파 자료로 진앙 찾기 실습 때 오차 원인을 스스로 분석함&#10;- 수업 후 질문: 맨틀 대류만으로 판 이동을 설명할 수 있는지"></textarea>
@@ -126,7 +129,7 @@
     <div class="row">
       <div><label>스타일</label><select id="b-style"></select></div>
       <div><label>과목</label><input id="b-subject" placeholder="예: 통합과학2"></div>
-      <div><label>최대 바이트</label><input id="b-bytes" type="number" value="1500"></div>
+      <div><label>최대 바이트 (NEIS 기준)</label><div class="chips" data-for="b-bytes"></div><input id="b-bytes" type="number" value="1500"></div>
     </div>
     <label>추가 요청 (선택, 모든 학생에게 적용)</label>
     <input id="b-extra" placeholder="예: 탐구 역량을 강조">
@@ -781,6 +784,22 @@ window.decide = async (uid, status) => {
 };
 $('a-filter').onchange = loadMembers;
 $('a-refresh').onclick = loadMembers;
+
+/* ---------- 바이트 빠른 선택 ---------- */
+const BYTE_PRESETS = [500, 800, 1000, 1500];
+document.querySelectorAll('.chips').forEach(box => {
+  const input = $(box.dataset.for);
+  const key = 'bytes:' + box.dataset.for;
+  try{ const saved = localStorage.getItem(key); if (saved) input.value = saved; }catch(e){}
+  box.innerHTML = BYTE_PRESETS.map(n => `<button type="button" class="chip" data-n="${n}">${n}</button>`).join('');
+  const sync = () => {
+    box.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', +c.dataset.n === +input.value));
+    try{ localStorage.setItem(key, input.value); }catch(e){}
+  };
+  box.onclick = e => { const c = e.target.closest('.chip'); if (!c) return; input.value = c.dataset.n; sync(); };
+  input.addEventListener('input', sync);
+  sync();
+});
 
 /* ---------- 설정 ---------- */
 $('c-banned-save').onclick = async () => {
