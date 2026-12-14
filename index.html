@@ -42,6 +42,11 @@
   .chips{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
   .chip{border:1px solid var(--line);background:var(--field);color:var(--text);padding:6px 12px;border-radius:999px;cursor:pointer;font-size:13px}
   .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  input[type=file]{border:2px dashed var(--line);padding:16px 12px;cursor:pointer;background:var(--field)}
+  input[type=file]:hover{border-color:var(--accent)}
+  input[type=file]::file-selector-button{background:var(--soft);color:var(--text);border:0;border-radius:6px;padding:6px 12px;margin-right:10px;cursor:pointer}
+  .dropping{outline:2px dashed var(--accent);outline-offset:4px;border-radius:10px}
+  .dropping input[type=file]{border-color:var(--accent);background:#1a2740}
   .hidden{display:none!important}
   .status{font-size:13px;color:var(--sub);margin-top:8px}
   #login{max-width:400px;margin:60px auto}
@@ -104,7 +109,7 @@
     </div>
     <label>학생 자료 (활동 기록, 보고서 요약, 발표 내용, 관찰 메모 등)</label>
     <textarea id="w-input" style="min-height:200px" placeholder="예)&#10;- 판 구조론 단원에서 '히말라야 산맥 형성 과정' 주제로 모둠 발표, 자료 조사 담당&#10;- 지진파 자료로 진앙 찾기 실습 때 오차 원인을 스스로 분석함&#10;- 수업 후 질문: 맨틀 대류만으로 판 이동을 설명할 수 있는지"></textarea>
-    <label>자료 파일 넣기 (PDF, PPT, 워드, 한글 hwpx, 텍스트 — 여러 개 가능)</label>
+    <label>자료 파일 넣기 (PDF, PPT, 워드, 한글 hwpx, 텍스트 — 여러 개 가능, 끌어다 놓아도 됨)</label>
     <input type="file" id="w-file" multiple accept=".pdf,.pptx,.docx,.hwpx,.txt,.md,.csv">
     <div class="hint" id="w-file-status"></div>
     <label>추가 요청 (선택)</label>
@@ -170,7 +175,7 @@
     <input id="s-name" placeholder="예: 지구과학 기본">
     <div style="border:1px solid var(--accent);border-radius:10px;padding:12px;margin-top:12px">
       <b style="font-size:14px">📂 파일 통째로 넣기 — 예시 자동 추출</b>
-      <p class="hint" style="margin-top:4px">예전에 쓴 기록이 담긴 파일을 형식 상관없이 넣으세요. (엑셀, CSV, PDF, PPT, 워드, 한글 hwpx, 텍스트 · 여러 개 가능)<br>
+      <p class="hint" style="margin-top:4px">예전에 쓴 기록이 담긴 파일을 형식 상관없이 넣으세요. (엑셀, CSV, PDF, PPT, 워드, 한글 hwpx, 텍스트 · 여러 개 가능 · 끌어다 놓아도 됨)<br>
       GPT가 파일 내용을 읽고 학생별 기록(과 함께 있는 자료)을 찾아 아래 예시 칸에 채워 줍니다. 채워진 내용을 확인한 뒤 '스타일 분석'을 누르세요.</p>
       <input type="file" id="s-file" multiple accept=".xlsx,.xls,.csv,.pdf,.pptx,.docx,.hwpx,.txt,.md">
       <div class="hint" id="s-file-status"></div>
@@ -921,6 +926,31 @@ document.querySelectorAll('.chips[data-for]').forEach(box => {
   box.onclick = e => { const c = e.target.closest('.chip'); if (!c) return; input.value = c.dataset.n; sync(); };
   input.addEventListener('input', sync);
   sync();
+});
+
+/* ---------- 파일 끌어다 놓기 ---------- */
+// 페이지 아무 데나 떨어뜨렸을 때 브라우저가 파일을 열어 버리지 않게
+['dragover','drop'].forEach(t => window.addEventListener(t, e => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }));
+
+document.querySelectorAll('input[type=file]').forEach(input => {
+  const zone = input.parentElement;
+  const exts = (input.accept || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  let depth = 0;
+  zone.addEventListener('dragenter', e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); depth++; zone.classList.add('dropping'); });
+  zone.addEventListener('dragover',  e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  zone.addEventListener('dragleave', () => { if (--depth <= 0){ depth = 0; zone.classList.remove('dropping'); } });
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); e.stopPropagation(); depth = 0; zone.classList.remove('dropping');
+    let files = [...e.dataTransfer.files];
+    const skipped = files.filter(f => exts.length && !exts.some(x => f.name.toLowerCase().endsWith(x)));
+    files = files.filter(f => !skipped.includes(f));
+    if (!input.multiple) files = files.slice(0, 1);
+    if (skipped.length) alert(`이 칸에 넣을 수 없는 파일은 뺐습니다: ${skipped.map(f => f.name).join(', ')}\n(가능: ${exts.join(' ')})`);
+    if (!files.length) return;
+    const dt = new DataTransfer(); files.forEach(f => dt.items.add(f));
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles:true }));
+  });
 });
 
 /* ---------- 설정 ---------- */
