@@ -109,8 +109,8 @@
     </div>
     <label>학생 자료 (활동 기록, 보고서 요약, 발표 내용, 관찰 메모 등)</label>
     <textarea id="w-input" style="min-height:200px" placeholder="예)&#10;- 판 구조론 단원에서 '히말라야 산맥 형성 과정' 주제로 모둠 발표, 자료 조사 담당&#10;- 지진파 자료로 진앙 찾기 실습 때 오차 원인을 스스로 분석함&#10;- 수업 후 질문: 맨틀 대류만으로 판 이동을 설명할 수 있는지"></textarea>
-    <label>자료 파일 넣기 (PDF, PPT, 워드, 한글 hwpx, 텍스트 — 여러 개 가능, 끌어다 놓아도 됨)</label>
-    <input type="file" id="w-file" multiple accept=".pdf,.pptx,.docx,.hwpx,.txt,.md,.csv">
+    <label>자료 파일 넣기 (PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트 — 여러 개 가능, 끌어다 놓아도 됨)</label>
+    <input type="file" id="w-file" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md,.csv">
     <div class="hint" id="w-file-status"></div>
     <label>추가 요청 (선택)</label>
     <input id="w-extra" placeholder="예: 탐구 역량을 강조, 진로(지질학)와 연결">
@@ -145,8 +145,8 @@
 
     <div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:14px">
       <b style="font-size:14px">방법 1. 학생별 파일 여러 개 — 파일 1개당 세특 1개</b>
-      <p class="hint" style="margin-top:4px">PDF, PPT, 워드, 한글 hwpx, 텍스트. 파일 이름이 결과표의 번호 칸에 들어가니 <b>파일 이름을 학번이나 번호로</b> 해 두면 편합니다. (예: 10203.pdf)</p>
-      <input type="file" id="b-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.txt,.md">
+      <p class="hint" style="margin-top:4px">PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트. 파일 이름이 결과표의 번호 칸에 들어가니 <b>파일 이름을 학번이나 번호로</b> 해 두면 편합니다. (예: 10203.pdf)</p>
+      <input type="file" id="b-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md">
       <button class="btn" id="b-go-files">파일로 일괄 생성</button>
     </div>
 
@@ -175,15 +175,15 @@
     <input id="s-name" placeholder="예: 지구과학 기본">
     <div style="border:1px solid var(--accent);border-radius:10px;padding:12px;margin-top:12px">
       <b style="font-size:14px">📂 파일 통째로 넣기 — 예시 자동 추출</b>
-      <p class="hint" style="margin-top:4px">예전에 쓴 기록이 담긴 파일을 형식 상관없이 넣으세요. (엑셀, CSV, PDF, PPT, 워드, 한글 hwpx, 텍스트 · 여러 개 가능 · 끌어다 놓아도 됨)<br>
+      <p class="hint" style="margin-top:4px">예전에 쓴 기록이 담긴 파일을 형식 상관없이 넣으세요. (엑셀, CSV, PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트 · 여러 개 가능 · 끌어다 놓아도 됨)<br>
       GPT가 파일 내용을 읽고 학생별 기록(과 함께 있는 자료)을 찾아 아래 예시 칸에 채워 줍니다. 채워진 내용을 확인한 뒤 '스타일 분석'을 누르세요.</p>
-      <input type="file" id="s-file" multiple accept=".xlsx,.xls,.csv,.pdf,.pptx,.docx,.hwpx,.txt,.md">
+      <input type="file" id="s-file" multiple accept=".xlsx,.xls,.csv,.pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md">
       <div class="hint" id="s-file-status"></div>
     </div>
     <div style="border:1px dashed var(--line);border-radius:10px;padding:12px;margin-top:12px">
       <b style="font-size:14px">파일로 짝 하나씩 추가</b>
-      <label>학생 자료 파일 (PDF, PPT, 워드, 한글 hwpx, 텍스트 — 여러 개 가능)</label>
-      <input type="file" id="p-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.txt,.md,.csv">
+      <label>학생 자료 파일 (PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트 — 여러 개 가능)</label>
+      <input type="file" id="p-files" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md,.csv">
       <label>학생 자료 (파일 내용이 여기에 들어옵니다. 직접 써도 됩니다)</label>
       <textarea id="p-input" style="min-height:100px"></textarea>
       <label>이 자료로 실제로 쓴 세특</label>
@@ -465,6 +465,60 @@ function xmlParas(xml, pTag, tTag){
 }
 const byNum = (a, b) => (+a.match(/(\d+)\.xml$/)?.[1] || 0) - (+b.match(/(\d+)\.xml$/)?.[1] || 0);
 
+// 예전 한글(.hwp, HWP 5.x): 복합 문서 → BodyText/Section* → 압축 해제 → PARA_TEXT 레코드
+async function inflateRaw(u8){
+  const ds = new DecompressionStream('deflate-raw');
+  const buf = await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer();
+  return new Uint8Array(buf);
+}
+function hwpParaText(u8){
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const out = [];
+  let p = 0;
+  while (p + 4 <= u8.length){
+    const h = dv.getUint32(p, true); p += 4;
+    const tag = h & 0x3ff;
+    let size = (h >>> 20) & 0xfff;
+    if (size === 0xfff){ size = dv.getUint32(p, true); p += 4; }
+    if (tag === 67){                       // HWPTAG_PARA_TEXT
+      let t = '';
+      for (let i = p; i + 1 < p + size; ){
+        const c = dv.getUint16(i, true);
+        if (c < 32){
+          if ([0,10,13,24,25,26,27,28,29,30,31].includes(c)){ if (c === 10) t += '\n'; i += 2; }
+          else { if (c === 9) t += '\t'; i += 16; }   // 확장·인라인 컨트롤은 8글자(16바이트) 차지
+        } else { t += String.fromCharCode(c); i += 2; }
+      }
+      t = t.trim();
+      if (t) out.push(t);
+    }
+    p += size;
+  }
+  return out;
+}
+async function readHwp(file){
+  const cfb = XLSX.CFB.read(new Uint8Array(await file.arrayBuffer()), { type:'array' });
+  const find = name => cfb.FileIndex.find((e, i) => cfb.FullPaths[i].replace(/^Root Entry\//, '').replace(/\/$/, '') === name);
+  const header = find('FileHeader');
+  if (!header || !String.fromCharCode(...header.content.slice(0, 17)).startsWith('HWP Document File'))
+    throw new Error('한글(.hwp) 파일 형식이 아닙니다.');
+  const flags = header.content[36] | (header.content[37] << 8);
+  if (flags & 2) throw new Error('암호가 걸린 한글 파일은 읽을 수 없습니다.');
+  if (flags & 4) throw new Error('배포용 한글 문서는 읽을 수 없습니다. 한글에서 PDF로 저장해서 넣어 주세요.');
+  const compressed = !!(flags & 1);
+  const sections = cfb.FullPaths
+    .map((path, i) => ({ path: path.replace(/^Root Entry\//, ''), e: cfb.FileIndex[i] }))
+    .filter(x => /^BodyText\/Section\d+$/.test(x.path))
+    .sort((a, b) => +a.path.match(/\d+$/)[0] - +b.path.match(/\d+$/)[0]);
+  const lines = [];
+  for (const { e } of sections){
+    let data = Uint8Array.from(e.content);
+    if (compressed) data = await inflateRaw(data);
+    lines.push(...hwpParaText(data));
+  }
+  return lines.join('\n');
+}
+
 async function extractText(file){
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   if (['txt','md','csv'].includes(ext)) return await file.text();
@@ -504,7 +558,7 @@ async function extractText(file){
     for (const n of names) out.push(...xmlParas(await zip.file(n).async('string'), 'hp:p', 'hp:t'));
     return out.join('\n');
   }
-  if (ext === 'hwp') throw new Error('예전 한글(.hwp)은 읽을 수 없습니다. 한글에서 hwpx나 PDF로 저장해서 넣어 주세요.');
+  if (ext === 'hwp') return await readHwp(file);
   if (ext === 'ppt' || ext === 'doc') throw new Error(`예전 형식(.${ext})은 읽을 수 없습니다. ${ext==='ppt'?'pptx':'docx'}나 PDF로 저장해서 넣어 주세요.`);
   throw new Error('지원하지 않는 파일 형식입니다.');
 }
