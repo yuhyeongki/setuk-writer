@@ -823,42 +823,124 @@ function fitExamples(ex, limit){
   return out;
 }
 
+/* ---------- 스타일 정량 통계 (프로그램이 직접 계산) ---------- */
+const CONNECTORS = ['또한','특히','이를 통해','이를 바탕으로','이 과정에서','그 결과','나아가','더불어','아울러','뿐만 아니라','이후','이어','한편','그러나','하지만','따라서','결과적으로','동시에'];
+const EVAL_WORDS = ['돋보임','돋보이','뛰어남','뛰어난','우수함','우수한','탁월','인상적','성실','적극적','주도적','논리적','체계적','창의적','능동적','자기주도','깊이 있','심화','확장','탐구심','호기심','열정','끈기','책임감','배려','협력','리더십','성장','발전'];
+function splitSentences(t){
+  return t.replace(/\s+/g, ' ').split(/(?<=[.!?。])\s+/).map(x => x.trim()).filter(x => x.length > 4);
+}
+function topN(map, n){ return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, n); }
+function pct(a, b){ return b ? Math.round(a / b * 100) : 0; }
+function styleStats(outputs){
+  const n = outputs.length; if (!n) return '';
+  const bytes = outputs.map(neisBytes), chars = outputs.map(o => o.length);
+  const sents = outputs.map(splitSentences), allS = sents.flat();
+  const sLen = allS.map(s => s.length);
+  const avg = a => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
+  const endWord = new Map(), end2 = new Map(), open = new Map(), close = new Map();
+  allS.forEach(s => {
+    const w = s.replace(/[.!?。\s"'”’)\]]+$/, '').split(' ').pop() || '';
+    endWord.set(w, (endWord.get(w) || 0) + 1);
+    const e = w.slice(-2); end2.set(e, (end2.get(e) || 0) + 1);
+  });
+  sents.forEach(ss => {
+    if (!ss.length) return;
+    const o = ss[0].split(' ').slice(0, 3).join(' '); open.set(o, (open.get(o) || 0) + 1);
+    const c = ss[ss.length - 1].replace(/[.\s]+$/, '').split(' ').slice(-3).join(' '); close.set(c, (close.get(c) || 0) + 1);
+  });
+  const countIn = (list) => list.map(w => [w, outputs.reduce((k, o) => k + (o.split(w).length - 1), 0)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const conn = countIn(CONNECTORS), evals = countIn(EVAL_WORDS);
+  const rate = re => pct(outputs.filter(o => re.test(o)).length, n);
+  const words = new Map();
+  outputs.join(' ').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length >= 2).forEach(w => words.set(w, (words.get(w) || 0) + 1));
+  const L = [];
+  L.push(`- 예시 수: ${n}개`);
+  L.push(`- 분량(NEIS 바이트): 평균 ${avg(bytes)}, 최소 ${Math.min(...bytes)}, 최대 ${Math.max(...bytes)} (글자 수 평균 ${avg(chars)}자)`);
+  L.push(`- 한 편당 문장 수: 평균 ${(allS.length / n).toFixed(1)}개, 최소 ${Math.min(...sents.map(s => s.length))}, 최대 ${Math.max(...sents.map(s => s.length))}`);
+  L.push(`- 문장 길이: 평균 ${avg(sLen)}자, 최소 ${Math.min(...sLen)}자, 최대 ${Math.max(...sLen)}자`);
+  L.push(`- 문장 끝 2글자 분포: ${topN(end2, 8).map(([k, v]) => `"${k}" ${pct(v, allS.length)}%`).join(', ')}`);
+  L.push(`- 문장 마지막 어절 상위: ${topN(endWord, 10).map(([k, v]) => `"${k}"(${v})`).join(', ')}`);
+  L.push(`- 첫 문장 시작 3어절 상위: ${topN(open, 6).map(([k, v]) => `"${k}"(${v})`).join(', ')}`);
+  L.push(`- 마지막 문장 끝 3어절 상위: ${topN(close, 6).map(([k, v]) => `"${k}"(${v})`).join(', ')}`);
+  L.push(`- 연결어 사용 횟수: ${conn.length ? conn.slice(0, 12).map(([k, v]) => `"${k}" ${v}회`).join(', ') : '거의 없음'}`);
+  L.push(`- 평가 어휘 사용 횟수: ${evals.length ? evals.slice(0, 15).map(([k, v]) => `"${k}" ${v}회`).join(', ') : '거의 없음'}`);
+  L.push(`- 자주 나오는 어절 상위: ${topN(words, 20).map(([k, v]) => `${k}(${v})`).join(', ')}`);
+  L.push(`- 괄호 ( ) 사용 예시 비율: ${rate(/[()]/)}% · 작은따옴표/큰따옴표 사용: ${rate(/['‘’"“”]/)}% · 숫자 사용: ${rate(/\d/)}% · 영어 사용: ${rate(/[A-Za-z]/)}% · 줄바꿈 사용: ${rate(/\n/)}%`);
+  return L.join('\n');
+}
+
 $('s-analyze').onclick = async () => {
   const all = splitExamples($('s-examples').value);
   if (all.length < 2) return alert('예시를 2개 이상 넣어 주세요. (학생 사이는 --- 로 구분)');
   const ex = fitExamples(all, 90000);
   const hasPairs = ex.some(e => e.input);
   const btn = $('s-analyze'); btn.disabled = true;
-  $('s-status').textContent = `분석 중... (${ex.length}개 사용${ex.length < all.length ? `, 길이 제한으로 ${all.length - ex.length}개 제외` : ''})`;
+  $('s-status').textContent = `분석 중... (${ex.length}개 사용${ex.length < all.length ? `, 길이 제한으로 ${all.length - ex.length}개 제외` : ''}) — 1~2분 걸릴 수 있어요`;
+  const stats = styleStats(all.map(e => e.output));
   const body = ex.map((e,i) => e.input
-    ? `(${i+1})\n[교사가 받은 자료]\n${e.input}\n[교사가 쓴 세특]\n${e.output}`
-    : `(${i+1})\n[교사가 쓴 세특]\n${e.output}`).join('\n\n');
+    ? `(${i+1})\n[교사가 받은 자료]\n${e.input}\n[교사가 쓴 기록]\n${e.output}`
+    : `(${i+1})\n[교사가 쓴 기록]\n${e.output}`).join('\n\n');
   const A = AREAS[currentArea];
   try{
     $('s-guide').value = await callGPT([
-      {role:'system', content:`너는 한국 고등학교 학교생활기록부 "${A.full}" 문체 분석가다.`},
+      {role:'system', content:`너는 한국 고등학교 학교생활기록부 "${A.full}" 문체 분석가다. 너의 결과물은 다른 AI가 이 교사의 문체를 그대로 재현하기 위한 '작성 규칙서'로 쓰인다. 모호한 형용사("자연스럽게", "적절히", "풍부하게") 대신 숫자, 실제 어휘, 문장 틀처럼 그대로 따를 수 있는 말로만 쓴다.`},
       {role:'user', content:
 `다음은 한 교사가 직접 쓴 학교생활기록부 '${A.full}' 예시들이다.${hasPairs ? ' 일부는 교사가 받은 학생 자료와 그 자료로 실제 쓴 기록이 짝지어져 있다.' : ''}
-이 교사의 방식을 다른 학생 자료에 그대로 재현할 수 있도록 구체적인 '스타일 가이드'를 한국어로 작성하라.
+이 교사의 문체를 다른 학생 자료에 똑같이 재현할 수 있도록 '스타일 가이드'를 작성하라.
 
-다음 항목을 반드시 포함:
-1. 문장 종결 방식 (예: ~함, ~임, ~보임, ~돋보임 등과 그 비율)
-2. 전체 분량과 문장 수, 문장 하나의 평균 길이
-3. 전개 구조 (예: 활동 소개 → 수행 과정 → 드러난 역량 → 성장·후속 탐구)
-4. 자주 쓰는 표현·연결어·평가 어휘 (실제 예시에서 짧게 인용)
-5. 학생 역량을 서술하는 방식 (구체적 근거를 어떻게 붙이는지)
-6. 이 교사가 쓰지 않는 표현이나 피하는 방식
-7. 기타 특징 (괄호 사용, 전문 용어 밀도, 수치 사용 등)${hasPairs ? `
-8. [자료 → 기록 변환 방식] 짝지어진 예시를 비교해서:
-   - 자료 중 무엇을 골라 쓰고 무엇을 버리는지
-   - 짧은 메모를 어떻게 풀어 쓰는지 (교과 개념어 보강, 과정 묘사, 역량 해석 등)
-   - 자료에 없던 내용을 덧붙이는 경우가 있다면 어떤 종류인지 (단, 사실을 지어내는 것은 허용하지 않는다는 전제로 정리)
-   - 자료 순서와 세특 서술 순서의 관계` : ''}
+[작성 원칙]
+- 모든 규칙은 "~한다" / "~하지 않는다"의 명령형 한 문장으로 쓴다.
+- 가능한 한 숫자(개수, 글자 수, 비율)로 쓴다. 아래 [정량 통계]의 숫자는 고치지 말고 그대로 옮긴다.
+- 규칙마다 예시에서 실제 문장이나 어구를 짧게 인용해 근거로 붙인다. (예: → "…을 주제로 탐구함")
+- 예시에 없는 습관을 지어내지 않는다.
+- 아래 제목과 순서를 정확히 지킨다. 제목 앞의 ## 기호도 그대로 쓴다.
+
+## 1. 분량 규칙
+(정량 통계의 바이트, 문장 수, 문장 길이를 그대로 옮기고 목표치를 정한다)
+
+## 2. 문장 종결 규칙
+(사용하는 종결 어미와 비율, 같은 어미가 연속되는 정도, 쓰지 않는 종결 어미)
+
+## 3. 전개 구조 템플릿
+(문장 순서를 [1단계: …] → [2단계: …] → … 형식으로. 단계마다 몇 문장인지 표시)
+
+## 4. 도입 문장 규칙
+(첫 문장의 문장 틀 2~3개를 {활동명}, {주제} 같은 빈칸 형식으로 + 실제 예)
+
+## 5. 마무리 문장 규칙
+(마지막 문장의 문장 틀 2~3개를 빈칸 형식으로 + 실제 예)
+
+## 6. 본문 문장 틀
+(자주 쓰는 문장 틀 6~10개를 빈칸 형식으로. 예: "{개념}에 대해 {행동}하며 {역량}을 보임.")
+
+## 7. 어휘 규칙
+- 자주 쓰는 연결어 (빈도 순, 통계 반영)
+- 자주 쓰는 평가 어휘 (빈도 순, 통계 반영)
+- 자주 쓰는 동사·서술어
+- 이 교사가 쓰지 않는 어휘
+
+## 8. 역량 서술 방식
+(근거와 평가의 순서, 근거 하나에 평가를 몇 개 붙이는지, 추상적 칭찬을 쓰는 정도)
+
+## 9. 전문 용어·수치·기호 규칙
+(교과 개념어를 한 편에 몇 개 쓰는지, 수치·괄호·따옴표·영어 사용 규칙)
+${hasPairs ? `
+## 10. 자료 → 기록 변환 규칙
+(자료에서 고르는 것과 버리는 것, 짧은 메모를 풀어 쓰는 방법, 자료 순서와 서술 순서의 관계. 자료에 없는 사실은 지어내지 않는다는 전제로 쓴다)
+` : ''}
+## ${hasPairs ? 11 : 10}. 반드시 지킬 것 (MUST)
+(위 규칙 중 이 교사 문체의 핵심을 8~12개 체크리스트로. "- [ ] 반드시 ~한다." 형식)
+
+## ${hasPairs ? 12 : 11}. 절대 하지 말 것 (MUST NOT)
+(5~10개 체크리스트로. "- [ ] 절대 ~하지 않는다." 형식)
+
+[정량 통계 — 프로그램이 예시 전체에서 직접 계산한 값]
+${stats}
 
 [예시]
 ${body}`}
     ]);
-    $('s-status').textContent = '분석 완료. 내용을 확인하고 저장하세요.';
+    $('s-status').textContent = '분석 완료. 내용을 확인하고 저장하세요. (맨 아래 "반드시 지킬 것" 목록은 글을 쓸 때 매번 강제로 적용됩니다)';
   }catch(e){ $('s-status').textContent = '오류: ' + e.message; }
   btn.disabled = false;
 };
@@ -882,6 +964,15 @@ function neisBytes(s){
 }
 
 /* ---------- 세특 생성 ---------- */
+// 스타일 가이드에서 "## … 제목" 구간 하나를 꺼냄
+function guideSection(guide, titleRe){
+  const lines = (guide || '').split('\n'); let on = false; const out = [];
+  for (const l of lines){
+    if (/^\s*#{1,4}\s/.test(l)){ if (on) break; on = titleRe.test(l); continue; }
+    if (on && l.trim()) out.push(l);
+  }
+  return out.join('\n').trim();
+}
 function buildMessages(input, {styleId, subject, bytes, extra, area = 'subject'}){
   const s = styleById(styleId);
   const A = AREAS[area];
@@ -910,8 +1001,19 @@ function buildMessages(input, {styleId, subject, bytes, extra, area = 'subject'}
       pairs.forEach(e => shots.push({role:'user', content:`[학생 자료]\n${e.input}`}, {role:'assistant', content:e.output}));
     }
   }
+  // 스타일 가이드의 MUST / MUST NOT 목록을 맨 끝에 다시 붙여 반드시 지키게 함
+  const must = s ? guideSection(s.guide, /반드시\s*지킬/) : '';
+  const mustNot = s ? guideSection(s.guide, /절대\s*하지/) : '';
+  sys += `\n\n[최종 확인 — 출력하기 전에 반드시 점검할 것]
+- 위 '필수 규칙'을 모두 지켰는가? 특히 자료에 없는 사실을 쓰지 않았는가?
+- 분량이 ${bytes}바이트(한글 약 ${chars}자) 이내인가?` + (s ? `
+- 스타일 가이드의 분량 규칙, 문장 종결 규칙, 전개 구조 템플릿, 도입·마무리 문장 규칙, 어휘 규칙을 그대로 따랐는가?` : '') +
+    (must ? `\n\n[반드시 지킬 것 — 하나라도 어기면 안 됨]\n${must}` : '') +
+    (mustNot ? `\n\n[절대 하지 말 것 — 하나라도 어기면 안 됨]\n${mustNot}` : '') +
+    `\n\n위 항목을 하나씩 확인하고, 어긋나는 부분이 있으면 고친 뒤 최종 본문만 출력한다.`;
   let user = `[영역] ${A.full}\n${A.field.replace(' (선택)', '')}: ${subject || '(미지정)'}\n\n[학생 자료]\n${input}`;
   if (extra) user += `\n\n[추가 요청]\n${extra}`;
+  user += s ? `\n\n이 교사의 스타일 가이드와 '반드시 지킬 것' 목록을 모두 지켜서 작성하라.` : '';
   return [{role:'system', content:sys}, ...shots, {role:'user', content:user}];
 }
 
