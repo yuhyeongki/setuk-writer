@@ -112,3 +112,12 @@ grant execute on function public.is_approved() to authenticated;
 -- ★ 관리자 이메일: 아래 주소를 선생님 Google(또는 가입) 이메일로 바꾸고 실행하세요.
 insert into public.admins (email) values ('여기에_선생님_이메일@gmail.com')
 on conflict do nothing;
+
+-- =========================================================
+-- 6) 작성 영역별 스타일 (교과 세특 / 자율 / 동아리 / 진로 / 행동특성)
+--    이미 앞부분을 실행했다면 이 부분만 실행해도 됩니다.
+-- =========================================================
+alter table public.styles add column if not exists category text not null default 'subject';
+alter table public.styles drop constraint if exists styles_user_id_name_key;
+alter table public.styles drop constraint if exists styles_user_cat_name_key;
+alter table public.styles add constraint styles_user_cat_name_key unique (user_id, category, name);

@@ -89,13 +89,17 @@
 </header>
 
 <main>
+<div id="area-bar" class="card" style="padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+  <b style="font-size:14px">작성 영역</b>
+  <div class="chips" id="area-chips" style="margin:0"></div>
+</div>
 <!-- ===== 세특 쓰기 ===== -->
 <section id="tab-write">
   <div class="card">
     <h2>학생 자료 입력</h2>
     <div class="row">
       <div><label>스타일</label><select id="w-style"></select></div>
-      <div><label>과목</label><input id="w-subject" placeholder="예: 지구과학Ⅰ"></div>
+      <div><label id="w-subject-label">과목</label><input id="w-subject" placeholder="예: 지구과학Ⅰ"></div>
       <div><label>최대 바이트 (NEIS 기준)</label><div class="chips" data-for="w-bytes"></div><input id="w-bytes" type="number" value="1500"></div>
     </div>
     <label>학생 자료 (활동 기록, 보고서 요약, 발표 내용, 관찰 메모 등)</label>
@@ -128,7 +132,7 @@
     <p class="hint">이름 대신 번호나 가명을 쓰면 개인정보가 외부로 나가지 않아 안전합니다.</p>
     <div class="row">
       <div><label>스타일</label><select id="b-style"></select></div>
-      <div><label>과목</label><input id="b-subject" placeholder="예: 통합과학2"></div>
+      <div><label id="b-subject-label">과목</label><input id="b-subject" placeholder="예: 통합과학2"></div>
       <div><label>최대 바이트 (NEIS 기준)</label><div class="chips" data-for="b-bytes"></div><input id="b-bytes" type="number" value="1500"></div>
     </div>
     <label>추가 요청 (선택, 모든 학생에게 적용)</label>
@@ -157,7 +161,7 @@
 <!-- ===== 스타일 학습 ===== -->
 <section id="tab-style" class="hidden">
   <div class="card">
-    <h2>내 세특 스타일 학습시키기</h2>
+    <h2 id="s-title">내 세특 스타일 학습시키기</h2>
     <p class="hint"><b>"이런 자료를 받아서 → 이렇게 썼다"</b>를 짝지어 넣으면 문체뿐 아니라 메모를 어떻게 골라 풀어 쓰는지까지 배웁니다. 여러 명을 한 번에 넣어도 됩니다.<br>
     · <b>엑셀/CSV</b>: 첫 줄은 제목, A열 <b>자료</b>, B열 <b>세특</b> (한 줄에 학생 한 명)<br>
     · <b>직접 붙여넣기</b>: 아래처럼 <b>[자료]</b>, <b>[세특]</b> 표시를 하고 학생 사이는 <b>---</b>로 구분<br>
@@ -186,7 +190,7 @@
     <button class="btn" id="s-save">스타일 저장</button>
   </div>
   <div class="card">
-    <h2>내 스타일</h2>
+    <h2 id="s-list-title">내 스타일</h2>
     <div id="s-list"></div>
   </div>
 </section>
@@ -311,11 +315,41 @@ $('l-reset').onclick = async () => {
 };
 $('logout').onclick = () => sb.auth.signOut();
 
+/* ---------- 작성 영역 ---------- */
+const AREAS = {
+  subject:  { label:'교과 세특', short:'세특', full:'과목별 세부능력 및 특기사항', field:'과목', ph:'예: 지구과학Ⅰ',
+              focus:'교과 수업 활동에서 드러난 학업 역량(개념 이해, 탐구 과정, 문제 해결, 발표·토론 등)을 교과 개념어와 함께 구체적으로 서술한다.' },
+  autonomy: { label:'자율활동', short:'자율활동 특기사항', full:'창의적 체험활동 자율활동 특기사항', field:'활동명 (선택)', ph:'예: 학급 자치회, 학교 축제',
+              focus:'학급·학교 자치, 행사, 공동체 활동에서 맡은 역할, 참여 과정, 기여와 변화를 공동체 역량과 자기주도성 중심으로 서술한다.' },
+  club:     { label:'동아리활동', short:'동아리활동 특기사항', full:'창의적 체험활동 동아리활동 특기사항', field:'동아리명 (선택)', ph:'예: 천체관측 동아리',
+              focus:'동아리에서 한 활동 내용, 맡은 역할, 탐구·협업 과정과 그를 통한 성장을 서술한다.' },
+  career:   { label:'진로활동', short:'진로활동 특기사항', full:'창의적 체험활동 진로활동 특기사항', field:'관심 진로 (선택)', ph:'예: 지질학, 기상 연구',
+              focus:'진로 탐색 활동과 진로와 연결된 탐구·독서·체험의 과정, 그를 통해 진로 인식이 구체화되고 성숙해진 모습을 서술한다.' },
+  behavior: { label:'행동특성 및 종합의견', short:'행동특성 및 종합의견', full:'행동특성 및 종합의견', field:'참고 사항 (선택)', ph:'예: 학급 부회장, 1년간 결석 없음',
+              focus:'학교생활 전반에서 관찰된 인성, 태도, 공동체 역량, 학습 태도, 교우 관계 등을 담임교사의 누가 관찰을 바탕으로 종합적으로 서술한다. 부족한 점은 변화와 성장 가능성과 함께 쓴다.' }
+};
+let currentArea = 'subject';
+try{ const a = localStorage.getItem('area'); if (AREAS[a]) currentArea = a; }catch(e){}
+$('area-chips').innerHTML = Object.entries(AREAS).map(([k, a]) => `<button type="button" class="chip" data-area="${k}">${a.label}</button>`).join('');
+$('area-chips').onclick = e => { const c = e.target.closest('.chip'); if (c) setArea(c.dataset.area); };
+function setArea(a){
+  currentArea = a;
+  try{ localStorage.setItem('area', a); }catch(e){}
+  const A = AREAS[a];
+  $('area-chips').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.area === a));
+  ['w','b'].forEach(p => { $(p+'-subject-label').textContent = A.field; $(p+'-subject').placeholder = A.ph; });
+  $('s-title').textContent = `내 ${A.label} 스타일 학습시키기`;
+  $('s-list-title').textContent = `내 ${A.label} 스타일`;
+  if (typeof renderStyles === 'function' && session) renderStyles();
+}
+
 /* ---------- 탭 ---------- */
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x===b));
   document.querySelectorAll('main>section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-'+b.dataset.tab));
+  $('area-bar').classList.toggle('hidden', ['settings','admin'].includes(b.dataset.tab));
 });
+setArea(currentArea);
 
 /* ---------- 사용자 데이터 ---------- */
 async function loadUserData(){
@@ -331,14 +365,16 @@ async function loadStyles(){
   myStyles = data || [];
   renderStyles();
 }
+const areaOf = s => s.category || 'subject';
 function renderStyles(){
+  const list = myStyles.filter(s => areaOf(s) === currentArea);
   ['w-style','b-style'].forEach(id => {
     const sel = $(id), cur = sel.value;
-    sel.innerHTML = myStyles.length ? myStyles.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')
+    sel.innerHTML = list.length ? list.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')
                                     : '<option value="">(스타일 없음 — 기본 문체)</option>';
-    if (cur && myStyles.some(s=>s.id===cur)) sel.value = cur;
+    if (cur && list.some(s=>s.id===cur)) sel.value = cur;
   });
-  $('s-list').innerHTML = myStyles.length ? myStyles.map(s=>`
+  $('s-list').innerHTML = list.length ? list.map(s=>`
     <div class="profile"><div><b>${esc(s.name)}</b><div class="hint">예시 ${(s.examples||[]).length}개 (짝 ${(s.examples||[]).map(normEx).filter(e=>e.input).length}개) · ${new Date(s.updated_at).toLocaleDateString()}</div></div>
     <div><button class="btn gray" style="margin:0" onclick="editStyle('${s.id}')">불러오기</button>
     <button class="btn red" style="margin:0" onclick="delStyle('${s.id}')">삭제</button></div></div>`).join('')
@@ -372,10 +408,13 @@ window.delStyle = async id => {
   loadStyles();
 };
 
-async function saveStyle(name, guide, examples){
-  return sb.from('styles').upsert(
-    { user_id: session.user.id, name, guide, examples, updated_at: new Date().toISOString() },
-    { onConflict: 'user_id,name' });
+async function saveStyle(name, guide, examples, category = currentArea){
+  const r = await sb.from('styles').upsert(
+    { user_id: session.user.id, category, name, guide, examples, updated_at: new Date().toISOString() },
+    { onConflict: 'user_id,category,name' });
+  if (r.error && /category|constraint/i.test(r.error.message))
+    r.error.message += ' — Supabase에서 영역 추가용 SQL(supabase.sql의 6번)을 실행해 주세요.';
+  return r;
 }
 
 /* ---------- GPT 호출 (서버 경유) ---------- */
@@ -537,11 +576,12 @@ $('s-analyze').onclick = async () => {
   const body = ex.map((e,i) => e.input
     ? `(${i+1})\n[교사가 받은 자료]\n${e.input}\n[교사가 쓴 세특]\n${e.output}`
     : `(${i+1})\n[교사가 쓴 세특]\n${e.output}`).join('\n\n');
+  const A = AREAS[currentArea];
   try{
     $('s-guide').value = await callGPT([
-      {role:'system', content:'너는 한국 고등학교 학교생활기록부 "과목별 세부능력 및 특기사항" 문체 분석가다.'},
+      {role:'system', content:`너는 한국 고등학교 학교생활기록부 "${A.full}" 문체 분석가다.`},
       {role:'user', content:
-`다음은 한 교사가 직접 쓴 세특 예시들이다.${hasPairs ? ' 일부는 교사가 받은 학생 자료와 그 자료로 실제 쓴 세특이 짝지어져 있다.' : ''}
+`다음은 한 교사가 직접 쓴 학교생활기록부 '${A.full}' 예시들이다.${hasPairs ? ' 일부는 교사가 받은 학생 자료와 그 자료로 실제 쓴 기록이 짝지어져 있다.' : ''}
 이 교사의 방식을 다른 학생 자료에 그대로 재현할 수 있도록 구체적인 '스타일 가이드'를 한국어로 작성하라.
 
 다음 항목을 반드시 포함:
@@ -551,8 +591,8 @@ $('s-analyze').onclick = async () => {
 4. 자주 쓰는 표현·연결어·평가 어휘 (실제 예시에서 짧게 인용)
 5. 학생 역량을 서술하는 방식 (구체적 근거를 어떻게 붙이는지)
 6. 이 교사가 쓰지 않는 표현이나 피하는 방식
-7. 기타 특징 (괄호 사용, 교과 개념어 밀도, 수치 사용 등)${hasPairs ? `
-8. [자료 → 세특 변환 방식] 짝지어진 예시를 비교해서:
+7. 기타 특징 (괄호 사용, 전문 용어 밀도, 수치 사용 등)${hasPairs ? `
+8. [자료 → 기록 변환 방식] 짝지어진 예시를 비교해서:
    - 자료 중 무엇을 골라 쓰고 무엇을 버리는지
    - 짧은 메모를 어떻게 풀어 쓰는지 (교과 개념어 보강, 과정 묘사, 역량 해석 등)
    - 자료에 없던 내용을 덧붙이는 경우가 있다면 어떤 종류인지 (단, 사실을 지어내는 것은 허용하지 않는다는 전제로 정리)
@@ -585,11 +625,12 @@ function neisBytes(s){
 }
 
 /* ---------- 세특 생성 ---------- */
-function buildMessages(input, {styleId, subject, bytes, extra}){
+function buildMessages(input, {styleId, subject, bytes, extra, area = 'subject'}){
   const s = styleById(styleId);
+  const A = AREAS[area];
   const chars = Math.round(bytes / 3);
   let sys =
-`너는 한국 고등학교 교사를 돕는 학교생활기록부 '과목별 세부능력 및 특기사항(세특)' 작성 도우미다.
+`너는 한국 고등학교 교사를 돕는 학교생활기록부 '${A.full}' 작성 도우미다.
 
 [필수 규칙]
 - 교사가 준 자료에 있는 사실만 쓴다. 자료에 없는 활동, 수치, 결과를 지어내지 않는다.
@@ -597,21 +638,22 @@ function buildMessages(input, {styleId, subject, bytes, extra}){
 - 명사형 종결 어미(~함, ~임, ~보임 등)로 문장을 끝맺는다.
 - 교외 수상, 공인어학시험, 자격증, 논문·학회·특허, 해외활동, 부모의 사회·경제적 지위, 사교육 관련 내용은 쓰지 않는다.
 - 과장된 수식어 나열보다 구체적 행동과 근거로 역량을 드러낸다.
+- 이 영역의 초점: ${A.focus}
 - 분량: NEIS 기준 ${bytes}바이트 이내 (한글 약 ${chars}자 이내). 한 문단으로 쓴다.
-- 세특 본문만 출력한다. 제목, 설명, 따옴표를 붙이지 않는다.`;
+- ${A.short} 본문만 출력한다. 제목, 설명, 따옴표를 붙이지 않는다.`;
   const shots = [];
   if (s){
     sys += `\n\n[이 교사의 스타일 가이드 — 반드시 따를 것]\n${s.guide}`;
     const ex = (s.examples || []).map(normEx);
     const pairs = fitExamples(ex.filter(e => e.input), 24000).slice(0, 6);
     const only = fitExamples(ex.filter(e => !e.input), 12000).slice(0, pairs.length ? 3 : 6);
-    if (only.length) sys += `\n\n[이 교사가 실제로 쓴 세특 예시 — 문체·구조·어휘를 본받되 내용은 베끼지 말 것]\n` + only.map((e,i)=>`(${i+1}) ${e.output}`).join('\n\n');
+    if (only.length) sys += `\n\n[이 교사가 실제로 쓴 ${A.short} 예시 — 문체·구조·어휘를 본받되 내용은 베끼지 말 것]\n` + only.map((e,i)=>`(${i+1}) ${e.output}`).join('\n\n');
     if (pairs.length){
-      sys += `\n\n이어지는 대화의 앞부분은 이 교사가 실제로 받은 자료와 직접 쓴 세특이다. 자료를 골라 풀어 쓰는 방식과 문체를 그대로 따르되, 마지막 학생의 자료에 없는 사실은 쓰지 않는다.`;
+      sys += `\n\n이어지는 대화의 앞부분은 이 교사가 실제로 받은 자료와 직접 쓴 ${A.short}이다. 자료를 골라 풀어 쓰는 방식과 문체를 그대로 따르되, 마지막 학생의 자료에 없는 사실은 쓰지 않는다.`;
       pairs.forEach(e => shots.push({role:'user', content:`[학생 자료]\n${e.input}`}, {role:'assistant', content:e.output}));
     }
   }
-  let user = `과목: ${subject || '(미지정)'}\n\n[학생 자료]\n${input}`;
+  let user = `[영역] ${A.full}\n${A.field.replace(' (선택)', '')}: ${subject || '(미지정)'}\n\n[학생 자료]\n${input}`;
   if (extra) user += `\n\n[추가 요청]\n${extra}`;
   return [{role:'system', content:sys}, ...shots, {role:'user', content:user}];
 }
@@ -646,7 +688,7 @@ function setBusy(on, msg){
 async function runWrite(){
   const input = $('w-input').value.trim();
   if (!input) return alert('학생 자료를 입력해 주세요.');
-  const opts = { styleId: $('w-style').value, subject: $('w-subject').value.trim(),
+  const opts = { area: currentArea, styleId: $('w-style').value, subject: $('w-subject').value.trim(),
                  bytes: +$('w-bytes').value || 1500, extra: $('w-extra').value.trim() };
   lastCtx = { input, opts };
   setBusy(true, '작성 중...');
@@ -655,11 +697,11 @@ async function runWrite(){
   setBusy(false);
 }
 async function revise(instr){
-  if (!lastCtx || !lastOut) return alert('먼저 세특을 생성해 주세요.');
+  if (!lastCtx || !lastOut) return alert('먼저 생성해 주세요.');
   setBusy(true, '수정 중...');
   try{
     const msgs = buildMessages(lastCtx.input, lastCtx.opts);
-    const out = await callGPT([...msgs, {role:'assistant', content:lastOut}, {role:'user', content: instr + ' 세특 본문만 다시 출력하라.'}]);
+    const out = await callGPT([...msgs, {role:'assistant', content:lastOut}, {role:'user', content: instr + ' 본문만 다시 출력하라.'}]);
     showResult(out, lastCtx.opts.bytes); $('w-status').textContent = '완료';
   }catch(e){ $('w-status').textContent = '오류: ' + e.message; }
   setBusy(false);
@@ -692,13 +734,14 @@ function parseCSV(text){
 }
 const csvCell = v => '"' + String(v).replace(/"/g,'""') + '"';
 
-let batchResults = [], stopFlag = false;
-const batchOpts = () => ({ styleId: $('b-style').value, subject: $('b-subject').value.trim(),
+let batchResults = [], stopFlag = false, batchArea = 'subject';
+const batchOpts = () => ({ area: currentArea, styleId: $('b-style').value, subject: $('b-subject').value.trim(),
                            bytes: +$('b-bytes').value || 1500, extra: $('b-extra').value.trim() });
 
 // items: [{ id, getData: async () => '자료 텍스트' }]
 async function runBatch(items){
   const opts = batchOpts();
+  batchArea = opts.area;
   batchResults = []; stopFlag = false;
   const tb = $('b-table').querySelector('tbody'); tb.innerHTML = ''; $('b-table').classList.remove('hidden');
   ['b-go','b-go-files'].forEach(id => $(id).disabled = true);
@@ -749,9 +792,9 @@ $('b-go').onclick = async () => {
 };
 $('b-stop').onclick = () => { stopFlag = true; };
 $('b-dl').onclick = () => {
-  const lines = [['번호','자료','세특','바이트'].map(csvCell).join(',')]
+  const lines = [['번호','자료',AREAS[batchArea].label,'바이트'].map(csvCell).join(',')]
     .concat(batchResults.map(r => [r.id, r.data, r.out, neisBytes(r.out)].map(csvCell).join(',')));
-  download('세특_결과.csv', '﻿' + lines.join('\r\n'), 'text/csv');
+  download(`${AREAS[batchArea].label.replace(/ /g,'')}_결과.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
 };
 function download(name, content, type){
   const a = document.createElement('a');
@@ -787,7 +830,7 @@ $('a-refresh').onclick = loadMembers;
 
 /* ---------- 바이트 빠른 선택 ---------- */
 const BYTE_PRESETS = [500, 800, 1000, 1500];
-document.querySelectorAll('.chips').forEach(box => {
+document.querySelectorAll('.chips[data-for]').forEach(box => {
   const input = $(box.dataset.for);
   const key = 'bytes:' + box.dataset.for;
   try{ const saved = localStorage.getItem(key); if (saved) input.value = saved; }catch(e){}
@@ -809,7 +852,7 @@ $('c-banned-save').onclick = async () => {
   banned = v; $('c-status').textContent = '저장됨';
 };
 $('c-export').onclick = () => download('세특_스타일_백업.json',
-  JSON.stringify(myStyles.map(s => ({ name:s.name, guide:s.guide, examples:s.examples })), null, 2), 'application/json');
+  JSON.stringify(myStyles.map(s => ({ category: areaOf(s), name:s.name, guide:s.guide, examples:s.examples })), null, 2), 'application/json');
 $('c-import').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   let arr;
@@ -818,7 +861,7 @@ $('c-import').onchange = async e => {
   let n = 0;
   for (const s of arr){
     if (!s.name || !s.guide) continue;
-    const { error } = await saveStyle(s.name, s.guide, Array.isArray(s.examples) ? s.examples.map(normEx) : []);
+    const { error } = await saveStyle(s.name, s.guide, Array.isArray(s.examples) ? s.examples.map(normEx) : [], AREAS[s.category] ? s.category : 'subject');
     if (!error) n++;
   }
   alert(`${n}개 가져옴`); loadStyles(); e.target.value = '';
