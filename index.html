@@ -107,6 +107,9 @@
       <div><label id="w-subject-label">과목</label><input id="w-subject" placeholder="예: 지구과학Ⅰ"></div>
       <div><label>최대 바이트 (NEIS 기준)</label><div class="chips" data-for="w-bytes"></div><input id="w-bytes" type="number" value="1500"></div>
     </div>
+    <div class="row">
+      <div><label>스타일 강도</label><div class="chips strength" data-strength="w"></div><div class="hint strength-hint" id="w-strength-hint"></div></div>
+    </div>
     <label>학생 자료 (활동 기록, 보고서 요약, 발표 내용, 관찰 메모 등)</label>
     <textarea id="w-input" style="min-height:200px" placeholder="예)&#10;- 판 구조론 단원에서 '히말라야 산맥 형성 과정' 주제로 모둠 발표, 자료 조사 담당&#10;- 지진파 자료로 진앙 찾기 실습 때 오차 원인을 스스로 분석함&#10;- 수업 후 질문: 맨틀 대류만으로 판 이동을 설명할 수 있는지"></textarea>
     <label>자료 파일 넣기 (PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트, 사진·이미지 — 넣으면 위 학생 자료가 새 내용으로 바뀝니다. 한 학생 파일 여러 개는 한 번에 같이 넣으세요)</label>
@@ -139,6 +142,9 @@
       <div><label>스타일</label><select id="b-style"></select></div>
       <div><label id="b-subject-label">과목</label><input id="b-subject" placeholder="예: 통합과학2"></div>
       <div><label>최대 바이트 (NEIS 기준)</label><div class="chips" data-for="b-bytes"></div><input id="b-bytes" type="number" value="1500"></div>
+    </div>
+    <div class="row">
+      <div><label>스타일 강도</label><div class="chips strength" data-strength="b"></div><div class="hint strength-hint" id="b-strength-hint"></div></div>
     </div>
     <label>추가 요청 (선택, 모든 학생에게 적용)</label>
     <input id="b-extra" placeholder="예: 탐구 역량을 강조">
@@ -910,8 +916,8 @@ $('s-analyze').onclick = async () => {
 ## 5. 마무리 문장 규칙
 (마지막 문장의 문장 틀 2~3개를 빈칸 형식으로 + 실제 예)
 
-## 6. 본문 문장 틀
-(자주 쓰는 문장 틀 6~10개를 빈칸 형식으로. 예: "{개념}에 대해 {행동}하며 {역량}을 보임.")
+## 6. 본문 문장 틀 (참고용 경향)
+(자주 쓰는 문장 틀 6~10개를 빈칸 형식으로. 예: "{개념}에 대해 {행동}하며 {역량}을 보임." 이 틀은 리듬을 참고하는 용도이며 매번 그대로 쓰라는 규칙이 아님을 밝힌다)
 
 ## 7. 어휘 규칙
 - 자주 쓰는 연결어 (빈도 순, 통계 반영)
@@ -929,7 +935,7 @@ ${hasPairs ? `
 (자료에서 고르는 것과 버리는 것, 짧은 메모를 풀어 쓰는 방법, 자료 순서와 서술 순서의 관계. 자료에 없는 사실은 지어내지 않는다는 전제로 쓴다)
 ` : ''}
 ## ${hasPairs ? 11 : 10}. 반드시 지킬 것 (MUST)
-(위 규칙 중 이 교사 문체의 핵심을 8~12개 체크리스트로. "- [ ] 반드시 ~한다." 형식)
+(이 교사 문체에서 어기면 안 되는 형식 핵심만 5~8개 체크리스트로. 예: 종결 어미, 분량, 문단 수, 주어 생략, 서술 시점, 근거 제시 방식. 특정 어휘나 특정 문장 틀을 매번 쓰라는 규칙은 넣지 않는다. "- [ ] 반드시 ~한다." 형식)
 
 ## ${hasPairs ? 12 : 11}. 절대 하지 말 것 (MUST NOT)
 (5~10개 체크리스트로. "- [ ] 절대 ~하지 않는다." 형식)
@@ -973,7 +979,7 @@ function guideSection(guide, titleRe){
   }
   return out.join('\n').trim();
 }
-function buildMessages(input, {styleId, subject, bytes, extra, area = 'subject'}){
+function buildMessages(input, {styleId, subject, bytes, extra, area = 'subject', strength = 'balanced', avoid = []}){
   const s = styleById(styleId);
   const A = AREAS[area];
   const chars = Math.round(bytes / 3);
@@ -991,7 +997,7 @@ function buildMessages(input, {styleId, subject, bytes, extra, area = 'subject'}
 - ${A.short} 본문만 출력한다. 제목, 설명, 따옴표를 붙이지 않는다.`;
   const shots = [];
   if (s){
-    sys += `\n\n[이 교사의 스타일 가이드 — 반드시 따를 것]\n${s.guide}`;
+    sys += `\n\n[이 교사의 스타일 가이드]\n${s.guide}\n\n[스타일 적용 방식: ${STRENGTH[strength].label}]\n${STRENGTH[strength].rule}`;
     const ex = (s.examples || []).map(normEx);
     const pairs = fitExamples(ex.filter(e => e.input), 24000).slice(0, 6);
     const only = fitExamples(ex.filter(e => !e.input), 12000).slice(0, pairs.length ? 3 : 6);
@@ -1007,13 +1013,15 @@ function buildMessages(input, {styleId, subject, bytes, extra, area = 'subject'}
   sys += `\n\n[최종 확인 — 출력하기 전에 반드시 점검할 것]
 - 위 '필수 규칙'을 모두 지켰는가? 특히 자료에 없는 사실을 쓰지 않았는가?
 - 분량이 ${bytes}바이트(한글 약 ${chars}자) 이내인가?` + (s ? `
-- 스타일 가이드의 분량 규칙, 문장 종결 규칙, 전개 구조 템플릿, 도입·마무리 문장 규칙, 어휘 규칙을 그대로 따랐는가?` : '') +
+- 스타일 적용 방식(${STRENGTH[strength].label})대로 썼는가?` + (strength !== 'strict' ? `
+- 소리 내어 읽었을 때 자연스러운가? 틀에 끼워 맞춘 문장이나 같은 표현의 반복은 없는가?` : '') : '') +
+    (avoid.length ? `\n- 다른 학생에게 이미 쓴 아래 첫 문장들과 다른 방식으로 시작했는가?\n${avoid.map(x => '  · ' + x).join('\n')}` : '') +
     (must ? `\n\n[반드시 지킬 것 — 하나라도 어기면 안 됨]\n${must}` : '') +
     (mustNot ? `\n\n[절대 하지 말 것 — 하나라도 어기면 안 됨]\n${mustNot}` : '') +
     `\n\n위 항목을 하나씩 확인하고, 어긋나는 부분이 있으면 고친 뒤 최종 본문만 출력한다.`;
   let user = `[영역] ${A.full}\n${A.field.replace(' (선택)', '')}: ${subject || '(미지정)'}\n\n[학생 자료]\n${input}`;
   if (extra) user += `\n\n[추가 요청]\n${extra}`;
-  user += s ? `\n\n이 교사의 스타일 가이드와 '반드시 지킬 것' 목록을 모두 지켜서 작성하라.` : '';
+  user += s ? `\n\n'반드시 지킬 것'과 '절대 하지 말 것'은 모두 지키고, 나머지는 스타일 적용 방식(${STRENGTH[strength].label})에 맞춰 작성하라.` : '';
   return [{role:'system', content:sys}, ...shots, {role:'user', content:user}];
 }
 
@@ -1047,7 +1055,7 @@ function setBusy(on, msg){
 async function runWrite(){
   const input = $('w-input').value.trim();
   if (!input) return alert('학생 자료를 입력해 주세요.');
-  const opts = { area: currentArea, styleId: $('w-style').value, subject: $('w-subject').value.trim(),
+  const opts = { area: currentArea, strength: strengthOf('w'), styleId: $('w-style').value, subject: $('w-subject').value.trim(),
                  bytes: +$('w-bytes').value || 1500, extra: $('w-extra').value.trim() };
   lastCtx = { input, opts };
   setBusy(true, '작성 중...');
@@ -1095,7 +1103,7 @@ function parseCSV(text){
 const csvCell = v => '"' + String(v).replace(/"/g,'""') + '"';
 
 let batchResults = [], stopFlag = false, batchArea = 'subject';
-const batchOpts = () => ({ area: currentArea, styleId: $('b-style').value, subject: $('b-subject').value.trim(),
+const batchOpts = () => ({ area: currentArea, strength: strengthOf('b'), styleId: $('b-style').value, subject: $('b-subject').value.trim(),
                            bytes: +$('b-bytes').value || 1500, extra: $('b-extra').value.trim() });
 
 // items: [{ id, getData: async () => '자료 텍스트' }]
@@ -1113,6 +1121,7 @@ async function runBatch(items){
     let data = '', out = '';
     try{
       data = (await items[i].getData() || '').trim();
+      opts.avoid = batchResults.map(r => splitSentences(r.out)[0]).filter(Boolean).slice(-6);
       out = data ? await generate(data, opts) : '(자료 없음 — 글자를 읽지 못했습니다)';
     }catch(e){ out = '[오류] ' + e.message; }
     batchResults.push({ id, data, out });
@@ -1187,6 +1196,35 @@ window.decide = async (uid, status) => {
 };
 $('a-filter').onchange = loadMembers;
 $('a-refresh').onclick = loadMembers;
+
+/* ---------- 스타일 강도 ---------- */
+const STRENGTH = {
+  strict:   { label:'엄격', hint:'스타일 가이드의 문장 틀과 어휘까지 최대한 그대로 따라 씁니다. 학생끼리 문장이 비슷해질 수 있어요.',
+              rule:'스타일 가이드의 모든 규칙, 문장 틀, 어휘를 최대한 그대로 따른다.' },
+  balanced: { label:'균형', hint:'꼭 지킬 형식은 지키고, 문장 틀과 어휘는 참고만 해서 학생에 맞게 자연스럽게 바꿔 씁니다. (추천)',
+              rule:`'반드시 지킬 것'은 반드시 지킨다. 나머지 규칙(전개 구조, 문장 틀, 어휘)은 이 교사의 '경향'으로 참고하되, 학생 자료의 내용에 맞게 자연스럽게 변형한다.
+- 문장 틀을 글자 그대로 복사하지 않는다. 틀은 리듬과 구성을 참고하는 용도다.
+- 같은 연결어나 평가 어휘를 한 편 안에서 두 번 이상 쓰지 않는다.
+- 문장 길이와 시작 방식을 섞어서, 틀에 끼워 맞춘 글처럼 보이지 않게 한다.
+- 학생 활동의 구체적인 장면과 과정이 살아 있게 쓴다.` },
+  natural:  { label:'자연스럽게', hint:'종결 어미·분량 같은 형식만 지키고, 문장 표현은 자유롭게 씁니다.',
+              rule:`'반드시 지킬 것' 중 형식 규칙(종결 어미, 분량, 금지 내용)만 지킨다. 문장 틀과 어휘는 분위기만 참고하고, 학생 활동이 생생하게 드러나도록 자유롭게 쓴다.
+- 같은 표현을 반복하지 않고, 학생마다 다른 시작과 전개로 쓴다.` }
+};
+document.querySelectorAll('.chips.strength').forEach(box => {
+  const pre = box.dataset.strength, key = 'strength:' + pre;
+  let v = 'balanced'; try{ v = localStorage.getItem(key) || 'balanced'; }catch(e){}
+  box.innerHTML = Object.entries(STRENGTH).map(([k, x]) => `<button type="button" class="chip" data-k="${k}">${x.label}</button>`).join('');
+  const sync = () => {
+    box.dataset.value = v;
+    box.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.k === v));
+    $(pre + '-strength-hint').textContent = STRENGTH[v].hint;
+    try{ localStorage.setItem(key, v); }catch(e){}
+  };
+  box.onclick = e => { const c = e.target.closest('.chip'); if (c){ v = c.dataset.k; sync(); } };
+  sync();
+});
+const strengthOf = pre => document.querySelector(`.chips.strength[data-strength="${pre}"]`).dataset.value || 'balanced';
 
 /* ---------- 바이트 빠른 선택 ---------- */
 const BYTE_PRESETS = [500, 800, 1000, 1500];
