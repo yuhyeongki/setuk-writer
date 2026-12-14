@@ -163,13 +163,18 @@
   <div class="card">
     <h2 id="s-title">내 세특 스타일 학습시키기</h2>
     <p class="hint"><b>"이런 자료를 받아서 → 이렇게 썼다"</b>를 짝지어 넣으면 문체뿐 아니라 메모를 어떻게 골라 풀어 쓰는지까지 배웁니다. 여러 명을 한 번에 넣어도 됩니다.<br>
-    · <b>엑셀/CSV</b>: 첫 줄은 제목, A열 <b>자료</b>, B열 <b>세특</b> (한 줄에 학생 한 명)<br>
+    · <b>파일 통째로</b>: 아래 📂 상자에 엑셀·PDF 등을 넣으면 자동으로 찾아 줍니다<br>
     · <b>직접 붙여넣기</b>: 아래처럼 <b>[자료]</b>, <b>[세특]</b> 표시를 하고 학생 사이는 <b>---</b>로 구분<br>
     · 세특만 있으면 [자료] 없이 세특만 넣어도 됩니다.</p>
     <label>스타일 이름</label>
     <input id="s-name" placeholder="예: 지구과학 기본">
-    <label>엑셀/CSV에서 불러오기 (선택)</label>
-    <input type="file" id="s-file" accept=".xlsx,.xls,.csv">
+    <div style="border:1px solid var(--accent);border-radius:10px;padding:12px;margin-top:12px">
+      <b style="font-size:14px">📂 파일 통째로 넣기 — 예시 자동 추출</b>
+      <p class="hint" style="margin-top:4px">예전에 쓴 기록이 담긴 파일을 형식 상관없이 넣으세요. (엑셀, CSV, PDF, PPT, 워드, 한글 hwpx, 텍스트 · 여러 개 가능)<br>
+      GPT가 파일 내용을 읽고 학생별 기록(과 함께 있는 자료)을 찾아 아래 예시 칸에 채워 줍니다. 채워진 내용을 확인한 뒤 '스타일 분석'을 누르세요.</p>
+      <input type="file" id="s-file" multiple accept=".xlsx,.xls,.csv,.pdf,.pptx,.docx,.hwpx,.txt,.md">
+      <div class="hint" id="s-file-status"></div>
+    </div>
     <div style="border:1px dashed var(--line);border-radius:10px;padding:12px;margin-top:12px">
       <b style="font-size:14px">파일로 짝 하나씩 추가</b>
       <label>학생 자료 파일 (PDF, PPT, 워드, 한글 hwpx, 텍스트 — 여러 개 가능)</label>
@@ -536,23 +541,97 @@ $('p-add').onclick = () => {
 /* ---------- 스타일 분석 ---------- */
 $('s-examples').addEventListener('input', updateCount);
 
-$('s-file').onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
+// 학습용 파일 → 텍스트 (표는 한 행을 한 줄로)
+async function extractForLearning(f){
+  const ext = (f.name.split('.').pop() || '').toLowerCase();
+  const cell = c => String(c ?? '').replace(/\s*\n\s*/g, ' ').trim();
+  if (ext === 'xlsx' || ext === 'xls'){
+    const wb = XLSX.read(await f.arrayBuffer(), { type:'array' });
+    return wb.SheetNames.map(n => {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header:1, defval:'' })
+        .map(r => r.map(cell)).filter(r => r.some(Boolean));
+      return rows.length ? `[시트: ${n}]\n` + rows.map(r => r.join(' | ')).join('\n') : '';
+    }).filter(Boolean).join('\n\n');
+  }
+  if (ext === 'csv') return parseCSV(await f.text()).map(r => r.map(cell).join(' | ')).join('\n');
+  return (await extractText(f)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+// 긴 텍스트를 줄 단위로 나누기
+function chunkText(t, size){
+  const lines = t.split('\n'), out = []; let cur = '';
+  for (const l of lines){
+    if (cur && cur.length + l.length + 1 > size){ out.push(cur); cur = ''; }
+    if (l.length > size){ for (let i = 0; i < l.length; i += size) out.push(l.slice(i, i + size)); continue; }
+    cur += (cur ? '\n' : '') + l;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+
+async function extractExamples(text, fileName){
+  const A = AREAS[currentArea];
+  const raw = await callGPT([
+    {role:'system', content:'너는 교사가 올린 파일에서 학교생활기록부 기록 예시를 찾아 JSON으로 정리하는 도우미다. JSON 외에는 아무것도 출력하지 않는다.'},
+    {role:'user', content:
+`아래는 교사가 올린 파일(${fileName})의 일부 내용이다. 표는 한 행이 한 줄이고 칸은 " | "로 구분되어 있다.
+이 안에서 교사가 직접 쓴 학교생활기록부 '${A.full}' 기록을 학생별로 모두 찾아라.
+
+규칙:
+- output: 교사가 쓴 기록 원문. 글자를 고치거나 요약하지 말고 그대로 옮긴다.
+- input: 같은 학생에 대해 함께 있는 원자료(활동 메모, 보고서 요약, 관찰 내용 등)가 있으면 그대로 옮기고, 없으면 빈 문자열.
+- 학생 이름이 본문에 있으면 "OO"으로 바꾼다. 번호, 이름, 과목명만 있는 칸은 넣지 않는다.
+- 제목 줄, 안내문, 합계 등 기록이 아닌 것은 무시한다.
+- 기록이 하나도 없으면 빈 배열을 낸다.
+
+출력 형식: {"examples":[{"input":"...","output":"..."}]}
+
+[파일 내용]
+${text}`}
+  ]);
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (!m) return [];
   try{
-    let rows;
-    if (/\.csv$/i.test(f.name)) rows = parseCSV(await f.text());
-    else {
-      const wb = XLSX.read(await f.arrayBuffer(), { type:'array' });
-      rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header:1, defval:'' }).map(r => r.map(c => String(c)));
-    }
-    const list = rows.slice(1).map(r => ({ input:(r[0]||'').trim(), output:(r[1]||'').trim() })).filter(x => x.output);
-    if (!list.length) return alert('B열(세특)에 내용이 있는 줄이 없습니다. A열 자료, B열 세특 순서인지 확인해 주세요.');
-    const cur = $('s-examples').value.trim();
-    $('s-examples').value = (cur ? cur + '\n---\n' : '') + joinExamples(list);
-    updateCount();
-    $('s-status').textContent = `${list.length}명 분량을 불러왔습니다. 확인 후 '스타일 분석'을 누르세요.`;
-  }catch(err){ alert('파일을 읽지 못했습니다: ' + err.message); }
+    const j = JSON.parse(m[0]);
+    return (Array.isArray(j.examples) ? j.examples : [])
+      .map(e => ({ input: String(e.input || '').trim(), output: String(e.output || '').trim() }))
+      .filter(e => e.output.length >= 20);
+  }catch(e){ return []; }
+}
+
+$('s-file').onchange = async e => {
+  const files = [...e.target.files]; if (!files.length) return;
   e.target.value = '';
+  const st = $('s-file-status'), found = [], notes = [];
+  const seen = new Set(splitExamples($('s-examples').value).map(x => x.output));
+  $('s-analyze').disabled = true;
+  for (const f of files){
+    try{
+      st.textContent = `${f.name} 읽는 중...`;
+      const text = await extractForLearning(f);
+      if (!text.trim()){ notes.push(`${f.name}: 글자가 없습니다 (스캔 이미지 PDF는 읽을 수 없어요)`); continue; }
+      const chunks = chunkText(text, 6000);
+      let n = 0;
+      for (let i = 0; i < chunks.length; i++){
+        st.textContent = `${f.name} 에서 예시 찾는 중... (${i+1}/${chunks.length})`;
+        try{
+          for (const ex of await extractExamples(chunks[i], f.name)){
+            if (seen.has(ex.output)) continue;
+            seen.add(ex.output); found.push(ex); n++;
+          }
+        }catch(err){ notes.push(`${f.name} ${i+1}번째 부분: ${err.message}`); }
+      }
+      if (!n) notes.push(`${f.name}: 기록 예시를 찾지 못했습니다`);
+    }catch(err){ notes.push(`${f.name}: ${err.message}`); }
+  }
+  if (found.length){
+    const cur = $('s-examples').value.trim();
+    $('s-examples').value = (cur ? cur + '\n---\n' : '') + joinExamples(found);
+    updateCount();
+  }
+  st.innerHTML = (found.length ? `✅ 예시 ${found.length}개를 찾아 아래에 넣었습니다 (자료와 짝지어진 것 ${found.filter(x => x.input).length}개). 확인 후 '스타일 분석'을 누르세요.` : '') +
+    (notes.length ? '<br>' + notes.map(n => '⚠️ ' + esc(n)).join('<br>') : '');
+  $('s-analyze').disabled = false;
 };
 
 // 분석에 보낼 예시를 길이 제한 안에서 고르기
