@@ -109,7 +109,7 @@
     </div>
     <label>학생 자료 (활동 기록, 보고서 요약, 발표 내용, 관찰 메모 등)</label>
     <textarea id="w-input" style="min-height:200px" placeholder="예)&#10;- 판 구조론 단원에서 '히말라야 산맥 형성 과정' 주제로 모둠 발표, 자료 조사 담당&#10;- 지진파 자료로 진앙 찾기 실습 때 오차 원인을 스스로 분석함&#10;- 수업 후 질문: 맨틀 대류만으로 판 이동을 설명할 수 있는지"></textarea>
-    <label>자료 파일 넣기 (PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트 — 여러 개 가능, 끌어다 놓아도 됨)</label>
+    <label>자료 파일 넣기 (PDF, PPT, 워드, 한글(hwp, hwpx), 텍스트 — 넣으면 위 학생 자료가 새 내용으로 바뀝니다. 한 학생 파일 여러 개는 한 번에 같이 넣으세요)</label>
     <input type="file" id="w-file" multiple accept=".pdf,.pptx,.docx,.hwpx,.hwp,.txt,.md,.csv">
     <div class="hint" id="w-file-status"></div>
     <label>추가 요청 (선택)</label>
@@ -564,7 +564,7 @@ async function extractText(file){
 }
 
 // 파일 여러 개 → 텍스트를 이어 붙여 textarea에 추가
-async function filesInto(input, target, statusEl){
+async function filesInto(input, target, statusEl, replace = false){
   const files = [...input.files]; if (!files.length) return;
   const notes = [], parts = [];
   for (const f of files){
@@ -577,7 +577,7 @@ async function filesInto(input, target, statusEl){
     }catch(e){ notes.push(`${f.name}: ${e.message}`); }
   }
   if (parts.length){
-    const cur = target.value.trim();
+    const cur = replace ? '' : target.value.trim();
     target.value = (cur ? cur + '\n\n' : '') + parts.join('\n\n');
     target.dispatchEvent(new Event('input'));
   }
@@ -849,7 +849,8 @@ $('w-regen').onclick = runWrite;
 $('w-short').onclick = () => revise('같은 문체로 핵심만 남겨 지금보다 약 30% 짧게 줄여라.');
 $('w-long').onclick = () => revise(`자료에 있는 사실만 사용해서, 같은 문체로 과정과 역량 근거를 더 구체적으로 보강하라. 단 ${lastCtx?.opts.bytes||1500}바이트를 넘기지 마라.`);
 $('w-copy').onclick = async () => { if(!lastOut) return; try{ await navigator.clipboard.writeText(lastOut); $('w-status').textContent='복사됨'; }catch(e){ alert('복사에 실패했습니다. 직접 선택해서 복사해 주세요.'); } };
-$('w-file').onchange = e => filesInto(e.target, $('w-input'), $('w-file-status'));
+// 세특 쓰기: 새 파일을 넣으면 이전 학생 자료를 지우고 새 학생 자료로 교체 (한 번에 고른 파일들은 합쳐서 한 학생)
+$('w-file').onchange = e => filesInto(e.target, $('w-input'), $('w-file-status'), true);
 
 /* ---------- CSV 일괄 ---------- */
 function parseCSV(text){
